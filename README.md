@@ -123,7 +123,19 @@ kolira-quick-switch --preview      # same interface without applying
 kolira-quick-switch --wallpapers   # wallpaper overlay
 ```
 
-The installer enables Quick Switch and assigns `Meta+K` on first setup when the shortcut is free; change it under **Settings → Quick Switch**. Use `←`/`→` to choose, `Enter` to apply, `Esc` to close, and type to filter by name. Quick Switch checks resources and dependencies first, and it does not open while another theme is applying.
+On the experimental C++ branch, `--only-gui --quick-switch-cpp` installs the
+native overlay for both keyboard shortcuts. It requires CMake and Qt 6
+development libraries.
+
+The installer enables Quick Switch and assigns `Meta+K` on first setup when
+the shortcut is free. Change it under **Settings → Quick Switch**. Use
+`←`/`→` to choose, type to filter by name, and press `Esc` to close.
+With a search active, arrows and Enter act on the matching cards only.
+Animation speed controls the carousel and the transition around theme apply.
+Turn off Apply animation or enable Reduced motion to apply immediately.
+Press `Enter` to check the selected theme's resources and dependencies and
+apply it. If another appearance change is running, Quick Switch keeps the
+selected card so you can press `Enter` again when that change finishes.
 
 ## How safe is applying a theme?
 

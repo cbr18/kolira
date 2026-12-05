@@ -45,6 +45,12 @@ pub struct Info {
     capabilities: Value,
 }
 
+impl Info {
+    pub(crate) fn supports(&self, kind: Kind) -> bool {
+        self.available && self.types.contains(&kind)
+    }
+}
+
 pub(crate) trait Provider: Sync {
     fn info(&self) -> Info;
     fn selection(&self, path: &Path, scaling: Option<&str>) -> Result<DesktopWallpaper>;
@@ -63,10 +69,7 @@ pub(crate) fn for_kind(kind: Kind) -> Result<&'static dyn Provider> {
     PROVIDERS
         .iter()
         .copied()
-        .find(|provider| {
-            let info = provider.info();
-            info.available && info.types.contains(&kind)
-        })
+        .find(|provider| provider.info().supports(kind))
         .context("No compatible wallpaper provider is available")
 }
 

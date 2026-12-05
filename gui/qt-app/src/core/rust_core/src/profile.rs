@@ -845,9 +845,9 @@ fn plasma_shell_active() -> bool {
     .is_some_and(|status| status.success())
 }
 
-fn start_plasma_shell() {
+fn start_plasma_shell() -> bool {
     if plasma_shell_active() {
-        return;
+        return true;
     }
     run_external(
         "systemctl",
@@ -857,19 +857,23 @@ fn start_plasma_shell() {
         "systemctl",
         &["--user", "start", "plasma-plasmashell.service"],
     );
-    if !no_apply() {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+    // The normal systemd job already waits for plasmashell's D-Bus name.
+    if plasma_shell_active() {
+        return true;
     }
-    if !plasma_shell_active() {
-        run_external(
-            "systemctl",
-            &["--user", "reset-failed", "plasma-plasmashell.service"],
-        );
-        run_external(
-            "systemctl",
-            &["--user", "start", "plasma-plasmashell.service"],
-        );
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    if plasma_shell_active() {
+        return true;
     }
+    run_external(
+        "systemctl",
+        &["--user", "reset-failed", "plasma-plasmashell.service"],
+    );
+    run_external(
+        "systemctl",
+        &["--user", "start", "plasma-plasmashell.service"],
+    );
+    plasma_shell_active()
 }
 
 /// Best-effort recovery when an adapter loses the applying CLI process.
@@ -1175,7 +1179,7 @@ fn reapply_widget_style(source: &Path) {
     run_external("kvantummanager", &["--set", &theme]);
 }
 
-fn apply_live_hooks(source: &Path) {
+fn apply_live_hooks(source: &Path) -> bool {
     // Read the frozen effective config (snapshot plus restored baseline), never
     // via `kreadconfig6`: an older call passed the source as an extra argument, making
     // kreadconfig6 print --help into kdeglobals as the LookAndFeelPackage name.
@@ -1240,7 +1244,7 @@ fn apply_live_hooks(source: &Path) {
     crate::kwin_effects::sync(&source.join(".config/kwinrc"));
 
     apply_kitty_live(source);
-    start_plasma_shell();
+    start_plasma_shell()
 }
 
 /// Directories whose profile folder has a random per-install name.
@@ -1672,6 +1676,27 @@ fn obsidian_overrides(source: &Path) -> Result<crate::obsidian::Overrides> {
     }
 }
 
+pub(crate) fn missing_legacy_resources(source: &Path) -> Vec<crate::theme::Missing> {
+    crate::field::capture(&crate::field::Base::Snapshot(source.to_path_buf()))
+        .into_iter()
+        .filter(|(id, value)| !crate::theme::available(id, value))
+        .filter(|(id, value)| {
+            !(id == "kvantum_theme"
+                && source
+                    .join(format!(
+                        ".config/Kvantum/{}",
+                        crate::field::value_str(value)
+                    ))
+                    .is_dir())
+        })
+        .map(|(id, value)| crate::theme::Missing {
+            field: id,
+            name: crate::field::value_str(&value),
+            source: String::new(),
+        })
+        .collect()
+}
+
 /// Apply a profile natively. Returns the pre-apply backup directory.
 ///
 /// Profile validation happens *before* Plasma is stopped — a missing profile
@@ -2052,10 +2077,10 @@ fn apply_with_paths_keeping_inner(
                     fs::copy(path, target)?;
                 }
             }
-            apply_live_hooks(&effective);
-            if !plasma_shell_active() {
+            if !apply_live_hooks(&effective) {
                 anyhow::bail!("plasmashell did not restart");
             }
+            crate::paths::log_step("applying wallpaper after Plasma restart");
             if let Some(path) = wallpaper {
                 let shown = plasma_wallpaper_from(&live_path(APPLETSRC_REL));
                 if shown.as_deref() != Some(path.to_string_lossy().as_ref()) {
@@ -2063,6 +2088,7 @@ fn apply_with_paths_keeping_inner(
                 }
             }
             wallpaper_selection.apply(profile, &dir)?;
+            crate::paths::log_step("syncing apps after wallpaper");
             run_custom_reload_hooks(rel_paths);
             // Zen gradient: patch zen-sessions.jsonlz4 after the theme is
             // applied. If Zen is running the patch is deferred to a child
@@ -2842,8 +2868,7 @@ pub(crate) fn recover_after_rollback() -> Result<()> {
     reapply_widget_style(source.path());
     run_external("qdbus6", &["org.kde.KWin", "/KWin", "reconfigure"]);
     apply_kitty_live(source.path());
-    start_plasma_shell();
-    if !plasma_shell_active() {
+    if !start_plasma_shell() {
         return Err(anyhow!(
             "plasmashell did not restart; start plasma-plasmashell.service manually"
         ));

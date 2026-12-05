@@ -22,11 +22,17 @@ The end-user data directory (`~/.config/kolira/`: `themes/`, `backups/`, `manife
 replaced as a deployed code directory. Install/update registers dependencies through
 Rust and synchronizes bundled themes according to the documented preservation rules.
 
-## Architecture decision (fixed — no other variants)
+## Architecture decision
 
-**The stack is «Rust core + Python GUI». Everything else is off the table.**
+**The production stack is «Rust core + Python GUI».**
 
-1. **GUI is 100 % Python (PySide6 + QML).** The application will not be
+The experimental branch adds a standalone C++ Quick Switch in
+`gui/qt-app/quick-switch-native/`. It hosts the shared QML and uses the same
+Rust CLI as the Python overlay. Install it explicitly with
+`scripts/install-kolira.sh --only-gui --quick-switch-cpp`. This branch experiment
+covers the overlay.
+
+1. **The main GUI is Python (PySide6 + QML).** The application will not be
    rewritten in Rust, C++/Qt, nor any other GUI framework. There is no "Rust
    GUI" plan.
 2. **Core and CLI are 100 % Rust; the GUI has a single core.** `gui/qt-app/src/core/rust_core/`

@@ -28,7 +28,7 @@ printf '%s' '{}' | kolira core settings.get
 printf '%s' '{"settings":{"theme":"paper"}}' | kolira core settings.set
 printf '%s' '{}' | kolira core quick_switch.get
 printf '%s' '{}' | kolira core quick_switch.cards
-printf '%s' '{"name":"glass"}' | kolira core quick_switch.prepare
+printf '%s' '{"name":"glass"}' | kolira core quick_switch.apply
 printf '%s' '{"hotkey":"Meta+K","key_code":268435531,"enabled":true}' | kolira core quick_switch.set_hotkey
 printf '%s' '{"id":"window_bg"}' | kolira core field.read
 ```
@@ -43,7 +43,7 @@ printf '%s' '{"id":"window_bg"}' | kolira core field.read
 | `profile.migrate/prepare_apply` | Конвертация старого снимка с копией оригинала и подготовка GUI-сводки |
 | `profile.live_matches` | `names`: список тем. Возвращает текущий вид KDE, `profiles` со статусами `match`, `different`, `unknown` и массив `matches`. Сравнивает заданные в профиле параметры с читаемым Live. Маркер последнего применения учитывается отдельно. |
 | `settings.defaults/get/set` | Предпочтения, проверка типов, сохранение неизвестных ключей и политик automation |
-| `quick_switch.get/set/cards/prepare/thumbnail/set_hotkey/install_shortcut` | Настройки и быстрый путь для полноэкранного оверлея. `quick_switch` живёт отдельным объектом в `app-preferences.json`. `cards` читает только `theme.json` (палитра, `previewColors`, `previewStyle`, обои), `thumbnail` кэширует уменьшенную копию, `prepare` возвращает план и `preview_token` без построчного diff. `install_shortcut` регистрирует `Meta+K` на первой установке в Plasma. `set_hotkey` с `enabled` и Qt `key_code` изменяет живое сочетание через KGlobalAccel и сохраняет настройки после проверки. Пустой `hotkey` и код 0 очищают сочетание. Вызов только с `hotkey` сохраняет прежнее поведение прямой записи в файл через `kwriteconfig6`. |
+| `quick_switch.get/set/cards/apply/prepare/thumbnail/set_hotkey/install_shortcut` | Настройки и быстрый путь для полноэкранного оверлея. `quick_switch` живёт отдельным объектом в `app-preferences.json`. `cards` читает только `theme.json` (палитра, `previewColors`, `previewStyle`, обои), `thumbnail` кэширует уменьшенную копию, `apply` принимает `name`, проверяет ресурсы и применяет тему под одной блокировкой. Ответ `outcome` принимает значения `applied` (отчёт в `report`), `attention` (списки `missing` и `dependencies`) или `busy` (блокировка занята). Для совместимости `prepare` возвращает план и `preview_token` без построчного diff. `install_shortcut` регистрирует `Meta+K` на первой установке в Plasma. `set_hotkey` с `enabled` и Qt `key_code` изменяет живое сочетание через KGlobalAccel и сохраняет настройки после проверки. Пустой `hotkey` и код 0 очищают сочетание. Вызов только с `hotkey` сохраняет прежнее поведение прямой записи в файл через `kwriteconfig6`. |
 | `registry.*`, `paths.migrate` | Встроенные/пользовательские компоненты, обнаружение приложений, XDG-миграция |
 | `field.read/reads/file/kvantum_file/choices/fonts/validate` | Значения, расположения, установленные варианты и диагностика |
 | `config.*` | Парсинг, список параметров и подготовка точечного изменения |

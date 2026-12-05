@@ -320,6 +320,28 @@ qml/
 
 ### Quick Switch (separate process)
 
+On this experimental branch, install the C++ Quick Switch with system Qt 6
+development libraries, a C++17 compiler and CMake.
+
+```bash
+./scripts/install-kolira.sh --only-gui --quick-switch-cpp
+KOLIRA_QUICK_SWITCH_BACKEND=python kolira-quick-switch --preview
+```
+
+The native host loads the same `HostSurface.qml` and calls the Rust CLI for
+theme cards, status, preparation checks, application and wallpaper actions.
+Both shortcut entries use the installed backend. Setting
+`KOLIRA_QUICK_SWITCH_BACKEND=python` selects the Python overlay for that launch.
+The standard GUI-only installer selects Python again.
+
+To build and test the native host from the repository root, run:
+
+```bash
+cmake -S gui/qt-app/quick-switch-native -B /tmp/kolira-quick-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/kolira-quick-build
+python3 gui/qt-app/quick-switch-native/test_smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
+```
+
 `kolira-quick-switch` → `kolira-manager.sh --quick-switch` → `python -m src
 --quick-switch` → `src/quick_switch_app.py`. It builds its own
 `QQmlApplicationEngine`, loads `qml/quick-switch/HostSurface.qml` once per screen
@@ -347,7 +369,7 @@ verification of backup contents.
 ```
 src/
 ├── quick_switch_app.py         # QGuiApplication, one surface per monitor, visibility, toggle
-├── quick_switch_controller.py  # phases, pre-flight, apply, real stages
+├── quick_switch_controller.py  # phases, apply, real stages
 └── qml_runtime.py              # system QML import paths (shared with __main__.py)
 
 qml/quick-switch/
@@ -393,16 +415,24 @@ qml/quick-switch/
   The shader reads `gl_FragCoord`, not `qt_Texcoord0`: the vertex stage writes
   `qt_TexCoord0` and the mismatch breaks linking. Uniforms live in one std140
   block in the order the QML properties are declared.
-- **Stages.** `profile.apply` has no progress channel. The overlay polls
+- **Stages.** The overlay polls
   `operation.list` while the transaction runs and maps the real record state
-  (`preparing`, `applying`, `succeeded`, …) to the scale; the moving bar inside a
-  stage is an animation, not a measurement.
-- **No token in Quick Switch.** The overlay applies without a `preview_token`,
-  exactly like the CLI (`kolira apply NAME --without-dependencies`). The
-  pre-flight (`quick_switch.prepare`) is kept only for the attention check
-  (missing resources / dependencies); it never gates the apply. This removes
-  the whole class of `PREVIEW_STALE` failures caused by a token that went stale
-  while the user was browsing — the overlay applies the state at write time.
+  (`preparing`, `applying`, `recovering`) to the scale. A successful response
+  closes the overlay, with the reveal transition when apply animation is enabled.
+- **Startup and motion.** The overlay launcher imports the overlay before the
+  main GUI. It reads KDE's reduced-motion setting asynchronously when set to
+  System. The carousel uses the selected animation speed. Apply transitions
+  take 60/120/250 ms per direction on Fast/Standard/Smooth. Reduced motion
+  or disabling Apply animation skips both transitions.
+- **Search and thumbnails.** Keyboard and mouse-wheel navigation stay in the
+  filtered cards. Enter applies the selected visible card and does nothing for
+  an empty result. Background thumbnails update the image without rebuilding
+  the carousel model.
+- **Quick Switch apply.** Browsing reads the card data and thumbnails.
+  Enter starts `quick_switch.apply`, which checks resources and dependencies
+  and applies the theme under one appearance lock. A blocked theme opens
+  the attention screen. If the lock is busy, the overlay keeps the selected
+  card and shows a prompt to retry with Enter.
 - **Hotkey.** A fresh install in Plasma registers `Meta+K` for
   `kolira-quick-switch.desktop`. Record one key combination in Settings or
   clear it there. Enabling registers the saved combination and disabling
@@ -749,6 +779,9 @@ for available videos without a bundled poster. Both views use that same
 frame. Quick Switch can browse the active theme or the entire library. The
 poster map updates independently from the carousel model and selected index.
 Both modes read installed and downloaded media from the per-theme library.
+The wallpaper carousel displays the ready cards before asynchronously asking
+Rust to prefetch remote images for the theme. Repeated progress refreshes reuse
+the request already made for the current theme.
 In Wallpaper Quick Switch, confirming hides all overlay windows before starting
 the Rust process. Plasma Image handles the fade on the desktop, and video
 transitions follow their provider. The overlay process waits for the result

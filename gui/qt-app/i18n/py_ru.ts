@@ -839,27 +839,27 @@
 </context><context>
     <name>QuickSwitchController</name>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="665" />
+        <location filename="../src/quick_switch_controller.py" line="624" />
         <source>Нет ресурса: {name} ({field})</source>
         <translation>Нет ресурса: {name} ({field})</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="673" />
+        <location filename="../src/quick_switch_controller.py" line="632" />
         <source>Зависимость: {name}</source>
         <translation>Зависимость: {name}</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="325" />
+        <location filename="../src/quick_switch_controller.py" line="342" />
         <source>Не удалось прочитать список тем: {error}</source>
         <translation>Не удалось прочитать список тем: {error}</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="367" />
+        <location filename="../src/quick_switch_controller.py" line="385" />
         <source>Could not read the wallpaper collection.</source>
         <translation>Не удалось прочитать коллекцию обоев.</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="471" />
+        <location filename="../src/quick_switch_controller.py" line="499" />
         <source>Wallpaper download action failed.</source>
         <translation>Не удалось выполнить действие с загрузкой обоев.</translation>
     </message>
@@ -869,55 +869,57 @@
         <translation>Для видео-обоев нужен плагин Smart Video Wallpaper Reborn — установите его в Kolira → Зависимости.</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="613" />
+        <location filename="../src/quick_switch_controller.py" line="610" />
         <source>Не выбрана тема</source>
         <translation>Не выбрана тема</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="621" />
-        <source>Подготовка…</source>
-        <translation>Подготовка…</translation>
-    </message>
-    <message>
-        <location filename="../src/quick_switch_controller.py" line="641" />
-        <location filename="../src/quick_switch_controller.py" line="636" />
-        <source>Не удалось подготовить применение. Попробуйте снова.</source>
-        <translation>Не удалось подготовить применение. Попробуйте снова.</translation>
-    </message>
-    <message>
-        <location filename="../src/quick_switch_controller.py" line="649" />
-        <source>Тема требует внимания</source>
-        <translation>Тема требует внимания</translation>
-    </message>
-    <message>
-        <location filename="../src/quick_switch_controller.py" line="706" />
-        <source>Применяю…</source>
-        <translation>Применяю…</translation>
-    </message>
-    <message>
-        <location filename="../src/quick_switch_controller.py" line="715" />
+        <location filename="../src/quick_switch_controller.py" line="670" />
         <source>Не удалось запустить kolira: {error}</source>
         <translation>Не удалось запустить kolira: {error}</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="736" />
+        <location filename="../src/quick_switch_controller.py" line="716" />
+        <location filename="../src/quick_switch_controller.py" line="696" />
         <source>Применение не удалось</source>
         <translation>Применение не удалось</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="741" />
+        <location filename="../src/quick_switch_controller.py" line="699" />
         <source>Ядро вернуло не JSON</source>
         <translation>Ядро вернуло не JSON</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="747" />
+        <location filename="../src/quick_switch_controller.py" line="707" />
+        <source>Другая смена оформления ещё идёт. Нажмите Enter, чтобы повторить.</source>
+        <translation>Другая смена оформления ещё идёт. Нажмите Enter, чтобы повторить.</translation>
+    </message>
+    <message>
+        <location filename="../src/quick_switch_controller.py" line="712" />
+        <source>Тема требует внимания</source>
+        <translation>Тема требует внимания</translation>
+    </message>
+    <message>
+        <location filename="../src/quick_switch_controller.py" line="719" />
         <source>Готово</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../src/quick_switch_controller.py" line="845" />
+        <location filename="../src/quick_switch_controller.py" line="821" />
         <source>Тема ещё применяется. Esc скроет оверлей.</source>
         <translation>Тема ещё применяется. Esc скроет оверлей.</translation>
+    </message>
+    <message>
+        <source>Подготовка…</source>
+        <translation type="vanished">Подготовка…</translation>
+    </message>
+    <message>
+        <source>Не удалось подготовить применение. Попробуйте снова.</source>
+        <translation type="vanished">Не удалось подготовить применение. Попробуйте снова.</translation>
+    </message>
+    <message>
+        <source>Применяю…</source>
+        <translation type="vanished">Применяю…</translation>
     </message>
 </context><context>
     <name>SettingsController</name>

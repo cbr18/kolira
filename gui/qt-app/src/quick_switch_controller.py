@@ -1,9 +1,9 @@
-"""Quick Switch controller: theme feed, pre-flight and the apply transaction.
+"""Quick Switch controller for browsing and applying themes and wallpapers.
 
 The overlay is its own process. Everything that changes the desktop goes
 through the Rust core, exactly like the main GUI: `quick_switch.cards` for the
-carousel, `quick_switch.prepare` for the pre-flight check, `kolira apply`
-for the transaction, `operation.list` for the real stages.
+carousel, `quick_switch.apply` for checking and applying the confirmed theme,
+and `operation.list` for the real stages.
 
 There is no progress channel in the core. The stage scale is built from the
 durable operation record, and the moving bar inside a stage is honest about
@@ -24,6 +24,7 @@ from PySide6.QtCore import (
     QObject,
     QProcess,
     QTimer,
+    QUrl,
     Signal,
     Slot,
 )
@@ -35,7 +36,6 @@ from core.wallpaper_presentation import wallpaper_model_urls
 LOADING = "loading"
 SELECT = "select"
 CLOSING = "closing"
-PREPARING = "preparing"
 APPLYING = "applying"
 REVEALING = "revealing"
 ATTENTION = "attention"
@@ -46,21 +46,15 @@ SLOW_APPLY_MS = 45_000
 STAGE_BY_STATE = {
     "preparing": 0,
     "applying": 1,
-    "succeeded": 2,
     "recovering": 1,
-    "rolled_back": 2,
-    "recovery_failed": 2,
-    "failed_preparation": 2,
-    "skipped": 2,
 }
 
 
 def appearance_is_busy() -> bool:
     """True when another process is applying a theme right now.
 
-    The overlay must not open mid-transaction: both its pre-flight and its
-    apply take the cross-process appearance lock, so opening while a theme is
-    still being applied only ends in a confusing "could not apply" failure.
+    Wallpaper Quick Switch uses this probe before opening. The theme
+    carousel can open while the core is busy and checks on confirmation.
     The probe fails open (returns False) when the core cannot be reached — a
     broken check must never stop the overlay from opening.
     """
@@ -71,30 +65,6 @@ def appearance_is_busy() -> bool:
     return bool(data.get("busy"))
 
 
-def _detect_system_reduced_motion() -> bool:
-    """KDE's animation factor: 0 means the user turned animations off."""
-    import subprocess
-
-    try:
-        proc = subprocess.run(
-            [
-                "kreadconfig6",
-                "--file",
-                "kdeglobals",
-                "--group",
-                "KDE",
-                "--key",
-                "AnimationDurationFactor",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        return float(proc.stdout.strip()) <= 0.0
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return False
-
-
 class QuickSwitchController(QObject):
     """State machine behind the overlay."""
 
@@ -103,13 +73,15 @@ class QuickSwitchController(QObject):
     phaseChanged = Signal()
     stageChanged = Signal()
     statusChanged = Signal()
-    preparedChanged = Signal()
+    motionChanged = Signal()
     closed = Signal()
     overlayVisibilityChanged = Signal(bool)
     modeChanged = Signal()
     wallpaperTypesChanged = Signal()
     wallpaperScopeChanged = Signal()
     wallpaperPostersChanged = Signal()
+    themeThumbnailsChanged = Signal()
+    _thumbnailReady = Signal(str, str, str)
 
     def __init__(self, parent: Optional[QObject] = None, preview_only: bool = False, wallpaper_mode: bool = False) -> None:
         super().__init__(parent)
@@ -122,18 +94,15 @@ class QuickSwitchController(QObject):
         self._attention: list[str] = []
         self._active_name = ""
         self._settings: dict = {}
-        self._system_reduced_motion = _detect_system_reduced_motion()
-        self._prepared: dict[str, dict] = {}
-        self._prepared_lock = threading.Lock()
-        self._inflight: set[str] = set()
-        self._pending_name = ""
-        self._prepare_attempts = 0
-        self._prepare_timer = QTimer(self)
-        self._prepare_timer.setInterval(120)
-        self._prepare_timer.setSingleShot(True)
-        self._prepare_timer.timeout.connect(self._check_prepared)
+        # Use reduced motion until KDE answers so an early Enter can proceed.
+        self._system_reduced_motion = True
+        self._motion_probe = None
+        self._motion_checked = False
+        self._theme_thumbnails: dict[str, str] = {}
+        self._thumbnailReady.connect(self._store_thumbnail)
         self._apply_process: Optional[QProcess] = None
         self._apply_hidden = False
+        self._apply_animated = False
         self._slow_apply = QTimer(self)
         self._slow_apply.setInterval(SLOW_APPLY_MS)
         self._slow_apply.setSingleShot(True)
@@ -151,6 +120,7 @@ class QuickSwitchController(QObject):
         self._wallpaper_data: dict = {}
         self._visible_signature: Optional[tuple] = None
         self._wallpaper_feed = None
+        self._prefetched_wallpaper_theme = None
         self._wallpaper_job = None
         self._wallpaper_poll = QTimer(self)
         self._wallpaper_poll.setInterval(900)
@@ -177,6 +147,10 @@ class QuickSwitchController(QObject):
     @Property("QVariantMap", notify=wallpaperPostersChanged)
     def wallpaperPosters(self) -> dict:
         return self._wallpaper_posters
+
+    @Property("QVariantMap", notify=themeThumbnailsChanged)
+    def themeThumbnails(self) -> dict:
+        return self._theme_thumbnails
 
     @Slot(str)
     def selectWallpaperScope(self, scope: str) -> None:
@@ -255,7 +229,7 @@ class QuickSwitchController(QObject):
     previewOnly = Property(bool, _get_preview_only, notify=themesChanged)
 
     def _get_busy(self) -> bool:
-        return self._phase in (CLOSING, PREPARING, APPLYING, REVEALING)
+        return self._phase in (CLOSING, APPLYING, REVEALING)
 
     busy = Property(bool, _get_busy, notify=phaseChanged)
 
@@ -268,7 +242,48 @@ class QuickSwitchController(QObject):
             return False
         return self._system_reduced_motion
 
-    reducedMotion = Property(bool, _get_reduced_motion, notify=themesChanged)
+    reducedMotion = Property(bool, _get_reduced_motion, notify=motionChanged)
+
+    def _get_animate_apply(self) -> bool:
+        return self._settings.get("apply_animation") is not False and not self._get_reduced_motion()
+
+    animateApply = Property(bool, _get_animate_apply, notify=motionChanged)
+
+    def _probe_system_motion(self) -> None:
+        if self._settings.get("reduced_motion", "system") != "system" or self._motion_checked:
+            return
+        self._motion_checked = True
+        process = QProcess(self)
+        self._motion_probe = process
+        process.setProgram("kreadconfig6")
+        process.setArguments(["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"])
+        timeout = QTimer(process)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(process.kill)
+
+        def finish(code):
+            timeout.stop()
+            self._motion_probe = None
+            try:
+                reduced = code == 0 and float(bytes(process.readAllStandardOutput()).strip()) <= 0
+            except ValueError:
+                reduced = False
+            process.deleteLater()
+            if reduced != self._system_reduced_motion:
+                self._system_reduced_motion = reduced
+                self.motionChanged.emit()
+
+        process.finished.connect(lambda code, _status: finish(code))
+        process.errorOccurred.connect(lambda error: finish(1) if error == QProcess.FailedToStart else None)
+        timeout.start(5000)
+        process.start()
+
+    @Slot()
+    def stopMotionProbe(self) -> None:
+        process = self._motion_probe
+        if process is not None:
+            process.kill()
+            process.waitForFinished(100)
 
     # ── helpers ───────────────────────────────────────────────────────────────
 
@@ -315,8 +330,11 @@ class QuickSwitchController(QObject):
             self._settings = core_request("quick_switch.get") or {}
         except (RuntimeError, ValueError):
             self._settings = {}
+        self.motionChanged.emit()
+        self._probe_system_motion()
         if self._wallpaper_mode:
             self._set_phase(LOADING)
+            self.themesChanged.emit()
             self._load_wallpapers()
             return
         try:
@@ -325,6 +343,8 @@ class QuickSwitchController(QObject):
             self._fail(self.tr("Не удалось прочитать список тем: {error}").format(error=exc))
             return
         self._themes = list(data.get("themes") or [])
+        self._theme_thumbnails = {}
+        self.themeThumbnailsChanged.emit()
         self._active_name = data.get("active") or ""
         active = next(
             (
@@ -342,7 +362,6 @@ class QuickSwitchController(QObject):
         self._set_phase(SELECT)
         self.themesChanged.emit()
         self.indexChanged.emit()
-        self._prefetch(self._name_at(self._index))
         self._warm_thumbnails()
 
     def _load_wallpapers(self) -> None:
@@ -369,15 +388,6 @@ class QuickSwitchController(QObject):
             except (ValueError, KeyError, TypeError) as exc:
                 self._fail(str(exc))
                 return
-            # Best-effort background prefetch of the theme's remote photos so
-            # they become ready without an explicit Download. Never fatal.
-            started = 0
-            if scope == "theme":
-                try:
-                    result = core_request("wallpaper.prefetch", theme=model.get("theme")) or {}
-                    started = len(result.get("started") or [])
-                except Exception:  # noqa: BLE001 - prefetch is best-effort
-                    pass
             if self._wallpaper_data != model:
                 self._wallpaper_data = model
                 if self._wallpaper_type not in self.wallpaperTypes:
@@ -391,11 +401,8 @@ class QuickSwitchController(QObject):
                 self._update_wallpaper_cards()
             if self._phase == LOADING:
                 self._set_phase(SELECT)
-            # A fresh prefetch started workers: read the model again so the
-            # running state appears and the progress poll kicks in.
-            if started:
-                self._load_wallpapers()
-                return
+            if scope == "theme":
+                self._prefetch_wallpapers(model.get("theme"))
             downloading = model.get("posters_pending") or any(
                 (card.get("download") or {}).get("status") == "running"
                 for card in model.get("items", [])
@@ -404,6 +411,28 @@ class QuickSwitchController(QObject):
                 self._wallpaper_poll.start()
             elif not downloading:
                 self._wallpaper_poll.stop()
+
+        process.finished.connect(lambda code, _status: finish(code))
+        process.errorOccurred.connect(lambda error: finish(1) if error == QProcess.FailedToStart else None)
+        process.start()
+
+    def _prefetch_wallpapers(self, theme: Optional[str]) -> None:
+        if not theme or theme == self._prefetched_wallpaper_theme:
+            return
+        self._prefetched_wallpaper_theme = theme
+        process = core_cli_process(self, "wallpaper.prefetch", {"theme": theme})
+
+        def finish(code):
+            raw = bytes(process.readAllStandardOutput())
+            process.deleteLater()
+            if code or self._wallpaper_scope != "theme":
+                return
+            try:
+                result = json.loads(raw).get("data") or {}
+            except (ValueError, AttributeError):
+                return
+            if isinstance(result, dict) and (result.get("started") or result.get("running")):
+                self._load_wallpapers()
 
         process.finished.connect(lambda code, _status: finish(code))
         process.errorOccurred.connect(lambda error: finish(1) if error == QProcess.FailedToStart else None)
@@ -492,7 +521,7 @@ class QuickSwitchController(QObject):
             return
         self._index = index
         self.indexChanged.emit()
-        self._prefetch(self._name_at(index))
+        self._set_status("")
 
     @Slot(int)
     def step(self, delta: int) -> None:
@@ -508,7 +537,7 @@ class QuickSwitchController(QObject):
         appear immediately.
         """
         pending = [
-            theme["name"]
+            (theme["name"], theme["preview"]["revision"])
             for theme in self._themes
             if theme.get("preview") and not theme.get("thumbPath")
         ]
@@ -516,58 +545,30 @@ class QuickSwitchController(QObject):
             return
 
         def work() -> None:
-            for name in pending:
+            for name, revision in pending:
                 try:
                     thumb = core_request("quick_switch.thumbnail", name=name)
                 except Exception:  # noqa: BLE001 - a background warm-up must never crash
                     continue
                 path = (thumb or {}).get("path")
-                if not path:
+                if not path or thumb.get("revision") != revision:
                     continue
-                with self._prepared_lock:
-                    for theme in self._themes:
-                        if theme.get("name") == name:
-                            theme["thumbPath"] = path
-                self.themesChanged.emit()
+                try:
+                    self._thumbnailReady.emit(name, revision, path)
+                except RuntimeError:
+                    return
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _prefetch(self, name: str) -> None:
-        if self._wallpaper_mode:
+    @Slot(str, str, str)
+    def _store_thumbnail(self, name: str, revision: str, path: str) -> None:
+        if self._wallpaper_mode or not any(
+            theme["name"] == name and (theme.get("preview") or {}).get("revision") == revision
+            for theme in self._themes
+        ):
             return
-        """Warm the pre-flight for a card while the user is still browsing.
-
-        Prepares may run in parallel: they are read-only, and waiting for the
-        previously started one would delay the theme the user just picked.
-        Errors are not cached: a transient failure (a busy lock) must not
-        poison the rest of the session.
-        """
-        if not name or name in self._prepared:
-            return
-        with self._prepared_lock:
-            if name in self._inflight:
-                return
-            self._inflight.add(name)
-
-        def work() -> None:
-            try:
-                prepared = core_request("quick_switch.prepare", name=name)
-            except Exception as exc:  # noqa: BLE001 - reported to the user, never raised
-                prepared = {"error": str(exc)}
-            with self._prepared_lock:
-                self._inflight.discard(name)
-                if prepared.get("error"):
-                    self._prepared.pop(name, None)
-                else:
-                    self._prepared[name] = prepared
-            self._log("prepare", name=name, error=prepared.get("error", ""))
-            self.preparedChanged.emit()
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _prepared_for(self, name: str) -> Optional[dict]:
-        with self._prepared_lock:
-            return self._prepared.get(name)
+        self._theme_thumbnails[name] = QUrl.fromLocalFile(path).toString()
+        self.themeThumbnailsChanged.emit()
 
     # ── flow ──────────────────────────────────────────────────────────────────
 
@@ -595,72 +596,31 @@ class QuickSwitchController(QObject):
             return
         self._set_status("")
         self._set_stage(0)
-        self._prefetch(name)
-        self._set_phase(CLOSING)
+        if self._get_animate_apply():
+            self._set_phase(CLOSING)
+        else:
+            self._start_apply(name)
 
     @Slot()
     def beginApply(self) -> None:
-        """QML calls this when the closing animation has finished.
-
-        The pre-flight usually finished while the user was browsing. If it did
-        not, wait without blocking the GUI thread: joining the worker here
-        would freeze the animation on a black screen.
-        """
+        """Start the selected theme once the closing animation has finished."""
         if self._phase != CLOSING:
             return
         name = self._name_at(self._index)
         if not name:
             self._fail(self.tr("Не выбрана тема"))
             return
-        self._pending_name = name
-        self._prefetch(name)
-        prepared = self._prepared_for(name)
-        if prepared is None or prepared.get("error"):
-            self._prepare_attempts = 0
-            self._set_stage(0)
-            self._set_status(self.tr("Подготовка…"))
-            self._set_phase(PREPARING)
-            self._prepare_timer.start()
-            return
-        self._apply_prepared(name, prepared)
-
-    def _check_prepared(self) -> None:
-        """Poll for the pre-flight result; never block the event loop."""
-        if self._phase != PREPARING:
-            return
-        name = self._pending_name
-        prepared = self._prepared_for(name)
-        if prepared is None:
-            self._prepare_attempts += 1
-            if self._prepare_attempts > 60:
-                self._fail(self.tr("Не удалось подготовить применение. Попробуйте снова."))
-                return
-            self._prepare_timer.start()
-            return
-        if prepared.get("error"):
-            self._fail(self.tr("Не удалось подготовить применение. Попробуйте снова."))
-            return
-        self._apply_prepared(name, prepared)
-
-    def _apply_prepared(self, name: str, prepared: dict) -> None:
-        blocking = self._blocking_lines(prepared)
-        if blocking:
-            self._attention = blocking
-            self._set_status(self.tr("Тема требует внимания"))
-            self._set_phase(ATTENTION)
-            return
-        self._set_stage(0)
         self._start_apply(name)
 
     @staticmethod
-    def _blocking_lines(prepared: dict) -> list[str]:
+    def _blocking_lines(result: dict) -> list[str]:
         """What the overlay cannot decide or install for the user.
 
         `actions` (restart prompts) are deliberately not here: Quick Switch
         never restarts applications and does not ask about them (Q16).
         """
         lines: list[str] = []
-        for item in prepared.get("missing") or []:
+        for item in result.get("missing") or []:
             lines.append(
                 QCoreApplication.translate(
                     "QuickSwitchController", "Нет ресурса: {name} ({field})"
@@ -668,7 +628,7 @@ class QuickSwitchController(QObject):
                     name=item.get("name", "?"), field=item.get("field", "?")
                 )
             )
-        for item in prepared.get("dependencies") or []:
+        for item in result.get("dependencies") or []:
             lines.append(
                 QCoreApplication.translate(
                     "QuickSwitchController", "Зависимость: {name}"
@@ -677,21 +637,18 @@ class QuickSwitchController(QObject):
         return lines
 
     def _start_apply(self, name: str) -> None:
+        self._apply_animated = self._get_animate_apply()
         self._set_phase(APPLYING)
         self._log("apply.start", name=name)
-        process = QProcess(self)
-        process.setProgram(resolve_cli_bin())
-        # No preview token: the overlay applies the state at write time, like
-        # the CLI. The pre-flight above is only used for the attention check
-        # (missing resources / dependencies), never to gate the apply, so a
-        # token that went stale while browsing cannot fail the switch.
         if self._wallpaper_mode:
+            process = QProcess(self)
+            process.setProgram(resolve_cli_bin())
             if self._wallpaper_scope == "all":
                 process.setArguments(["wallpaper", "apply-library", name])
             else:
                 process.setArguments(["wallpaper", "apply", self._wallpaper_theme, name])
         else:
-            process.setArguments(["apply", name, "--json", "--without-dependencies"])
+            process = core_cli_process(self, "quick_switch.apply", {"name": name})
         process.finished.connect(
             lambda code, status: self._apply_finished(code, status, process)
         )
@@ -702,8 +659,8 @@ class QuickSwitchController(QObject):
             # surface hidden. Keep the process alive to handle apply errors.
             self._hide_during_apply()
         else:
-            self._set_stage(1)
-            self._set_status(self.tr("Применяю…"))
+            self._set_stage(0)
+            self._set_status("")
             self._slow_apply.start()
             self._poll.start()
         process.start()
@@ -732,19 +689,39 @@ class QuickSwitchController(QObject):
             error=errors[:400],
             stdout=raw[:400],
         )
-        if code != 0 or status == QProcess.CrashExit:
-            self._fail(errors or raw or self.tr("Применение не удалось"))
-            return
         try:
-            json.loads(raw)
+            payload = json.loads(raw)
         except ValueError:
+            payload = None
+        if code != 0 or status == QProcess.CrashExit:
+            detail = (payload or {}).get("error") if isinstance(payload, dict) else None
+            self._fail(detail or errors or raw or self.tr("Применение не удалось"))
+            return
+        if not isinstance(payload, dict):
             self._fail(raw or self.tr("Ядро вернуло не JSON"))
             return
         if self._wallpaper_mode:
             self.closed.emit()
             return
+        result = payload.get("data") or {}
+        outcome = result.get("outcome")
+        if outcome == "busy":
+            self._set_status(self.tr("Другая смена оформления ещё идёт. Нажмите Enter, чтобы повторить."))
+            self._set_phase(SELECT)
+            return
+        if outcome == "attention":
+            self._attention = self._blocking_lines(result)
+            self._set_status(self.tr("Тема требует внимания"))
+            self._set_phase(ATTENTION)
+            return
+        if outcome != "applied":
+            self._fail(payload.get("error") or self.tr("Применение не удалось"))
+            return
         self._set_stage(2)
         self._set_status(self.tr("Готово"))
+        if not self._apply_animated:
+            self.closed.emit()
+            return
         self._set_phase(REVEALING)
         if self._apply_hidden:
             self.closed.emit()
@@ -796,10 +773,11 @@ class QuickSwitchController(QObject):
     def requestMode(self, wallpaper_mode: bool) -> None:
         if wallpaper_mode == self._wallpaper_mode:
             self.requestToggle()
-        elif self._phase not in (PREPARING, CLOSING, APPLYING, REVEALING):
+        elif self._phase not in (CLOSING, APPLYING, REVEALING):
             self._wallpaper_poll.stop()
             self._wallpaper_mode = wallpaper_mode
             self._wallpaper_scope = "theme"
+            self._prefetched_wallpaper_theme = None
             self._wallpaper_posters = {}
             self._wallpaper_data = {}
             self._themes = []
@@ -814,7 +792,7 @@ class QuickSwitchController(QObject):
     @Slot()
     def requestToggle(self) -> None:
         """A second launch (the hotkey again) closes the open overlay."""
-        if self._phase in (PREPARING, APPLYING):
+        if self._phase == APPLYING:
             # Never hide a running transaction behind a hotkey.
             self._log("toggle.ignored", phase=self._phase)
             return

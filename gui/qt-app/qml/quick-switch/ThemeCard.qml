@@ -20,6 +20,7 @@ Item {
     property real skew: 0.18
     property bool interactive: true
     property int index: 0
+    property int motionDuration: 170
 
     readonly property color accent: (theme && theme.accent) ? theme.accent : "#8a8a94"
     readonly property string outline: Geometry.outline(
@@ -48,7 +49,7 @@ Item {
             PathSvg { path: card.outline }
         }
 
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on opacity { NumberAnimation { duration: card.motionDuration } }
     }
 
     // ── content ──────────────────────────────────────────────────────────────
@@ -69,6 +70,7 @@ Item {
             active: card.active
             shape: card.shape
             skew: card.skew
+            motionDuration: card.motionDuration
         }
     }
 
@@ -108,7 +110,7 @@ Item {
             strokeColor: card.active ? card.accent : "#3a3a44"
             strokeWidth: card.active ? 3 : 1
             PathSvg { path: card.outline }
-            Behavior on strokeWidth { NumberAnimation { duration: 160 } }
+            Behavior on strokeWidth { NumberAnimation { duration: card.motionDuration } }
         }
     }
 
@@ -116,6 +118,9 @@ Item {
         anchors.fill: parent
         enabled: card.interactive
         onClicked: quickSwitch.selectIndex(card.index)
-        onDoubleClicked: quickSwitch.confirm()
+        onDoubleClicked: {
+            quickSwitch.selectIndex(card.index)
+            quickSwitch.confirm()
+        }
     }
 }

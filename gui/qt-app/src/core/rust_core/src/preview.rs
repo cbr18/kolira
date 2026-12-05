@@ -158,18 +158,7 @@ fn build_impl(args: &Value, include_text_diff: bool) -> Result<Value> {
         dependencies = serde_json::to_value(theme::needed(name)?)?;
     }
     if package.is_none() {
-        let absent: Vec<Value> = field::capture(&field::Base::Snapshot(source.clone()))
-            .into_iter()
-            .filter(|(id, value)| !theme::available(id, value))
-            .filter(|(id, value)| {
-                !(id == "kvantum_theme"
-                    && source
-                        .join(format!(".config/Kvantum/{}", field::value_str(value)))
-                        .is_dir())
-            })
-            .map(|(id, value)| json!({"field":id,"name":field::value_str(&value),"source":""}))
-            .collect();
-        missing = json!(absent);
+        missing = json!(profile::missing_legacy_resources(&source));
     }
     let requested_keep = args["keep_wallpaper"].as_bool().unwrap_or(false);
     let wallpaper_selection = if profile::tracks_desktop_layout(&rels) {

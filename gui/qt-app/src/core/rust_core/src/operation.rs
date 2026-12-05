@@ -1,6 +1,6 @@
 //! Cross-process appearance lock and durable profile-apply recovery.
 use crate::{gui_api::write_bytes, paths};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -134,18 +134,25 @@ pub struct MutationGuard {
 }
 impl MutationGuard {
     pub fn acquire() -> Result<Self> {
+        Self::try_acquire()?
+            .context("Another appearance operation is running; retry after it finishes")
+    }
+
+    pub(crate) fn try_acquire() -> Result<Option<Self>> {
         if DEPTH.with(|depth| *depth.borrow() > 0) {
             DEPTH.with(|depth| *depth.borrow_mut() += 1);
-            return Ok(Self { _file: None });
+            return Ok(Some(Self { _file: None }));
         }
         let file = open_lock()?;
-        file.try_lock().map_err(|e| {
-            anyhow!("Another appearance operation is running; retry after it finishes ({e})")
-        })?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(error) => return Err(error).context("Could not lock appearance operations"),
+        }
         // Only a live owner blocks another mutation. Interrupted records retain
         // their diagnostics and backups, but must not become a permanent lock.
         DEPTH.with(|depth| *depth.borrow_mut() = 1);
-        Ok(Self { _file: Some(file) })
+        Ok(Some(Self { _file: Some(file) }))
     }
 }
 impl Drop for MutationGuard {

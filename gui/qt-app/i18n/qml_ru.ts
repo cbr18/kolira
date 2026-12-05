@@ -2111,147 +2111,147 @@
 <context>
     <name>QuickSwitchContent</name>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="65"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="70"/>
         <source>Images</source>
         <translation>Изображения</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="66"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="71"/>
         <source>Videos</source>
         <translation>Видео</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="71"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="76"/>
         <source>No wallpapers of this type</source>
         <translation>Нет обоев этого типа</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="72"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="77"/>
         <source>Active</source>
         <translation>Активно</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="73"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="78"/>
         <source>Downloading</source>
         <translation>Загрузка</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="74"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="79"/>
         <source>Source unavailable</source>
         <translation>Источник недоступен</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="75"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="80"/>
         <source>Download failed</source>
         <translation>Ошибка загрузки</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="76"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="81"/>
         <source>Requires a wallpaper plugin</source>
         <translation>Нужен плагин обоев</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="77"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="82"/>
         <source>Ready</source>
         <translation>Готово к применению</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="78"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="83"/>
         <source>Not downloaded</source>
         <translation>Не загружено</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="78"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="83"/>
         <source>File unavailable</source>
         <translation>Файл недоступен</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="194"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="223"/>
         <source>Theme</source>
         <translation>Тема</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="199"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="228"/>
         <source>All</source>
         <translation>Все</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="232"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="261"/>
         <source>Поиск: %1</source>
         <translation>Поиск: %1</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="254"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="289"/>
         <source>Download progress</source>
         <translation>Ход загрузки</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="261"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="296"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="261"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="296"/>
         <source>Apply</source>
         <translation>Применить</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="262"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="297"/>
         <source>Retry</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="262"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="297"/>
         <source>Download</source>
         <translation>Загрузить</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="268"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="303"/>
         <source>← → select · Tab change type · Enter confirm · Esc close</source>
         <translation>← → выбор · Tab сменить тип · Enter подтвердить · Esc закрыть</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="270"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="305"/>
         <source>Предпросмотр — тема не применяется</source>
         <translation>Предпросмотр — тема не применяется</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="271"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="306"/>
         <source>← → выбор · Enter применить · Esc закрыть · печатайте для поиска</source>
         <translation>← → выбор · Enter применить · Esc закрыть · печатайте для поиска</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="335"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="369"/>
         <source>Подготовка…</source>
         <translation>Подготовка…</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="336"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="370"/>
         <source>Применение…</source>
         <translation>Применение…</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="337"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="371"/>
         <source>Готово</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="360"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="394"/>
         <source>Не удалось применить</source>
         <translation>Не удалось применить</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="360"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="394"/>
         <source>Тема требует внимания</source>
         <translation>Тема требует внимания</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="397"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="431"/>
         <source>Закрыть</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="411"/>
+        <location filename="../qml/quick-switch/QuickSwitchContent.qml" line="445"/>
         <source>Открыть Kolira</source>
         <translation>Открыть Kolira</translation>
     </message>

@@ -34,6 +34,37 @@ const SHAPES: &[&str] = &["rectangle", "rounded", "parallelogram"];
 const SPEEDS: &[&str] = &["fast", "standard", "smooth"];
 const REDUCED_MOTION: &[&str] = &["system", "on", "off"];
 
+pub(crate) fn apply(name: &str) -> Result<Value> {
+    use crate::{operation, paths, profile, theme};
+
+    let dir = paths::profile_dir(name)?;
+    let Some(_guard) = operation::MutationGuard::try_acquire()? else {
+        return Ok(json!({"outcome": "busy"}));
+    };
+    anyhow::ensure!(dir.is_dir() && !dir.is_symlink(), "Theme not found: {name}");
+    let package = theme::is_package(&dir);
+    let (missing, dependencies) = if package {
+        (theme::check(name)?, theme::needed(name)?)
+    } else {
+        (profile::missing_legacy_resources(&dir), Vec::new())
+    };
+    if !missing.is_empty() || !dependencies.is_empty() {
+        return Ok(json!({
+            "outcome": "attention", "missing": missing, "dependencies": dependencies
+        }));
+    }
+
+    let report = operation::with_source("gui", || {
+        if package {
+            Ok(serde_json::to_value(theme::apply_checked(name)?)?)
+        } else {
+            let backup = profile::apply_profile_cli(name, None)?;
+            Ok(json!({"backup": backup, "operation_id": operation::last_attempt_id()}))
+        }
+    })?;
+    Ok(json!({"outcome": "applied", "report": report}))
+}
+
 pub fn defaults() -> Value {
     json!({
         "enabled": false,
@@ -575,7 +606,8 @@ pub fn release_legacy_wallpaper_shortcut() -> Result<Value> {
     if !keys.contains(&key) {
         return Ok(json!({"released": false}));
     }
-    if shortcut_keys(WALLPAPER_HOTKEY_APP)?.is_empty() || !shortcut_is_active(WALLPAPER_HOTKEY_APP)? {
+    if shortcut_keys(WALLPAPER_HOTKEY_APP)?.is_empty() || !shortcut_is_active(WALLPAPER_HOTKEY_APP)?
+    {
         bail!("Activate Wallpaper Quick Switch before releasing Win+X");
     }
     keys.retain(|registered| registered != &key);

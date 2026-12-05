@@ -20,6 +20,7 @@ from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtGui import QCursor, QGuiApplication, QSurfaceFormat
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
+import PySide6.QtQuick  # noqa: F401 - register the QQuickWindow wrapper
 
 from qml_runtime import add_system_import_paths
 from quick_switch_controller import QuickSwitchController, appearance_is_busy
@@ -124,10 +125,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     app.aboutToQuit.connect(single_instance.close)
 
-    # Never open on top of a running transaction: the pre-flight and the apply
-    # both need the appearance lock, so the overlay would only fail. Preview
-    # never applies, so it is allowed through.
-    if not preview_only and appearance_is_busy():
+    # Wallpaper selection keeps its startup guard. The theme carousel can
+    # show its cards and report a busy appearance lock on confirmation.
+    if wallpaper_mode and not preview_only and appearance_is_busy():
         print(
             "kolira-quick-switch: an appearance operation is running; not opening",
             file=sys.stderr,
@@ -144,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     # re-evaluation logs "Cannot read property ... of null".
     controller = QuickSwitchController(engine, preview_only=preview_only, wallpaper_mode=wallpaper_mode)
     engine.rootContext().setContextProperty("quickSwitch", controller)
+    app.aboutToQuit.connect(controller.stopMotionProbe)
 
     def _on_second_launch() -> None:
         def read_mode(socket):

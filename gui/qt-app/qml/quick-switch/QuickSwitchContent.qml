@@ -33,6 +33,11 @@ Item {
     readonly property var current: quickSwitch.current
     readonly property color accent: (current && current.accent) ? current.accent : "#8a8a94"
     readonly property real progressTrackWidth: Math.min(Math.round(root.width * 0.48), 420)
+    readonly property string animationSpeed: quickSwitch.settings.animation_speed || "standard"
+    readonly property int cardMotion: quickSwitch.reducedMotion ? 0
+                                      : animationSpeed === "fast" ? 90 : animationSpeed === "smooth" ? 260 : 170
+    readonly property int applyMotion: animationSpeed === "fast" ? 60
+                                     : animationSpeed === "smooth" ? 250 : 120
 
     // Cards the user may see right now: a search filter over the full list.
     // A spacer at both ends keeps the first and last card able to reach the
@@ -85,7 +90,7 @@ Item {
         anchors.fill: parent
         color: "#000000"
         opacity: root.dimOpacity
-        Behavior on opacity { NumberAnimation { duration: 220 } }
+        Behavior on opacity { NumberAnimation { duration: root.cardMotion } }
     }
 
     Rectangle {
@@ -112,7 +117,7 @@ Item {
         highlightRangeMode: ListView.StrictlyEnforceRange
         preferredHighlightBegin: Math.round((root.width - root.cardWidth) / 2)
         preferredHighlightEnd: Math.round((root.width - root.cardWidth) / 2)
-        highlightMoveDuration: 260
+        highlightMoveDuration: root.cardMotion
         highlightMoveVelocity: 600
         boundsBehavior: Flickable.StopAtBounds
         clip: false
@@ -135,20 +140,22 @@ Item {
                 sourceComponent: ThemeCard {
                     theme: slot.modelData ? slot.modelData.theme : ({})
                     posterOverride: quickSwitch.wallpaperMode
-                        ? (quickSwitch.wallpaperPosters[theme.id] || "") : undefined
+                        ? (quickSwitch.wallpaperPosters[theme.id] || "")
+                        : (quickSwitch.themeThumbnails[theme.name] || undefined)
                     index: slot.modelData ? slot.modelData.index : 0
                     shape: root.shape
                     cardHeight: root.cardHeight
                     radius: Math.round(root.cardHeight * 0.045)
                     active: slot.modelData ? quickSwitch.index === slot.modelData.index : false
                     interactive: root.phase === "select" && root.primary
+                    motionDuration: root.cardMotion
 
                     opacity: active ? 1.0 : 0.55
                     scale: active ? 1.0 : 0.94
                     z: active ? 2 : 1
 
-                    Behavior on opacity { NumberAnimation { duration: 220 } }
-                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: root.cardMotion } }
+                    Behavior on scale { NumberAnimation { duration: root.cardMotion; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -163,7 +170,29 @@ Item {
 
     Connections {
         target: root
-        function onVisibleThemesChanged() { root.syncCarousel() }
+        function onVisibleThemesChanged() {
+            root.selectSearchMatch()
+            root.syncCarousel()
+        }
+    }
+
+    function selectSearchMatch() {
+        if (root.primary && root.phase === "select" && root.searchText.length > 0
+                && root.visibleThemes.length > 2
+                && !root.visibleThemes.some(item => item.index === quickSwitch.index))
+            quickSwitch.selectIndex(root.visibleThemes[1].index)
+    }
+
+    function stepVisible(delta) {
+        if (!root.searchText.length) {
+            quickSwitch.step(delta)
+            return
+        }
+        var count = root.visibleThemes.length - 2
+        if (count > 0) {
+            var position = (root.activePosition - 1 + delta + count) % count + 1
+            quickSwitch.selectIndex(root.visibleThemes[position].index)
+        }
     }
 
     // Keep the selected card in the centre. `currentIndex` is also written by
@@ -234,6 +263,12 @@ Item {
             color: "#f2f2f4"
             font.pixelSize: 18
             textFormat: Text.PlainText
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: !quickSwitch.wallpaperMode && text.length > 0
+            text: quickSwitch.status
+            color: "#f2f2f4"
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -321,14 +356,13 @@ Item {
         accent: root.accent
         swatches: (root.current && root.current.swatches) ? root.current.swatches : []
         running: !quickSwitch.wallpaperMode
-                 && (root.phase === "applying" || root.phase === "preparing")
-                 && quickSwitch.settings.apply_animation !== false
-                 && !quickSwitch.reducedMotion
+                 && root.phase === "applying"
+                 && quickSwitch.animateApply
         stage: quickSwitch.stage
         statusText: quickSwitch.status.length > 0 ? quickSwitch.status : root.stageText
         trackWidth: root.progressTrackWidth
 
-        Behavior on opacity { NumberAnimation { duration: 180 } }
+        Behavior on opacity { NumberAnimation { duration: quickSwitch.animateApply ? root.applyMotion : 0 } }
     }
 
     readonly property string stageText: {
@@ -435,12 +469,13 @@ Item {
             revealAnimation.start()
             return
         }
-        if (phase === "applying" || phase === "preparing") {
+        if (phase === "applying") {
             // A theme keeps the blackout for the whole transaction.
             applyScreen.opacity = quickSwitch.wallpaperMode ? 0 : 1
             return
         }
-        // attention, error and select: drop the blackout.
+        // attention, error and select: lift the closing transition.
+        waveShader.visible = false
         blackout.opacity = 0
         applyScreen.opacity = 0
     }
@@ -463,7 +498,7 @@ Item {
                 property: "u_progress"
                 from: 0
                 to: 1
-                duration: 250
+                duration: root.applyMotion
                 easing.type: Easing.InCubic
             }
             NumberAnimation {
@@ -471,11 +506,11 @@ Item {
                 property: "opacity"
                 from: 0
                 to: 1
-                duration: 250
+                duration: root.applyMotion
                 easing.type: Easing.InCubic
             }
         }
-        ScriptAction { script: quickSwitch.beginApply() }
+        ScriptAction { script: { if (root.primary) quickSwitch.beginApply() } }
     }
 
     // Reveal: the wave opens a hole and the new desktop appears.
@@ -494,7 +529,7 @@ Item {
                 property: "u_progress"
                 from: 0
                 to: 1
-                duration: 250
+                duration: root.applyMotion
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
@@ -502,14 +537,14 @@ Item {
                 property: "opacity"
                 from: 1
                 to: 0
-                duration: 250
+                duration: root.applyMotion
                 easing.type: Easing.OutCubic
             }
         }
         ScriptAction {
             script: {
                 waveShader.visible = false
-                quickSwitch.finishReveal()
+                if (root.primary) quickSwitch.finishReveal()
             }
         }
     }
@@ -528,10 +563,10 @@ Item {
         }
         if (phase !== "select") return
         if (event.key === Qt.Key_Left) {
-            quickSwitch.step(-1)
+            root.stepVisible(-1)
             event.accepted = true
         } else if (event.key === Qt.Key_Right) {
-            quickSwitch.step(1)
+            root.stepVisible(1)
             event.accepted = true
         } else if ((event.key === Qt.Key_Backtab ||
                     (event.key === Qt.Key_Tab && event.modifiers & Qt.ShiftModifier))
@@ -542,7 +577,10 @@ Item {
             quickSwitch.nextWallpaperType()
             event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            quickSwitch.confirm()
+            if (root.visibleThemes.length > 2) {
+                root.selectSearchMatch()
+                quickSwitch.confirm()
+            }
             event.accepted = true
         } else if (event.key === Qt.Key_Backspace) {
             root.searchText = root.searchText.slice(0, -1)
@@ -560,8 +598,8 @@ Item {
         acceptedDevices: PointerDevice.Mouse
         onWheel: function(event) {
             if (root.phase !== "select") return
-            if (event.angleDelta.y > 0) quickSwitch.step(-1)
-            else if (event.angleDelta.y < 0) quickSwitch.step(1)
+            if (event.angleDelta.y > 0) root.stepVisible(-1)
+            else if (event.angleDelta.y < 0) root.stepVisible(1)
         }
     }
 

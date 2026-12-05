@@ -25,6 +25,7 @@ GUI_BACKUP_DIR="$BACKUP_ROOT/deploy-kolira-$(date +%Y%m%d-%H%M%S)"
 
 MODE="all" # all | cli | gui
 VENV_MODE="auto" # auto | yes | no
+NATIVE_QUICK_SWITCH="no"
 RESTART="no"     # yes: restart a running kolira after install
 THEMES="yes"     # no: do not add the bundled themes (themes/)
 ORIGINAL="yes"   # no: do not save the current look on the first install
@@ -43,6 +44,8 @@ Options:
   --only-cli    Install only the Rust CLI, skip the Qt/QML application
   --only-gui    Install only the kolira GUI (the CLI must already
                 be installed for the app to work)
+  --quick-switch-cpp
+                Build and select the experimental C++ Quick Switch (Qt 6 + CMake)
   --with-venv   Always build a venv inside the installed app
   --no-venv     Never build a venv — use the system PySide6
   --restart     Restart a running kolira so it picks up the new
@@ -84,6 +87,9 @@ while [ $# -gt 0 ]; do
       # Backwards-compatible alias for --only-cli (kept for old scripts).
       MODE="cli"
       ;;
+    --quick-switch-cpp)
+      NATIVE_QUICK_SWITCH="yes"
+      ;;
     --with-venv)
       VENV_MODE="yes"
       ;;
@@ -114,6 +120,16 @@ done
 # Fail early with a clear message when a build prerequisite is missing, and warn
 # about runtime tools that are optional but needed for the full experience.
 check_prerequisites() {
+  if [ "$NATIVE_QUICK_SWITCH" = "yes" ]; then
+    if [ "$MODE" = "cli" ]; then
+      warn "--quick-switch-cpp requires the GUI installation."
+      exit 2
+    fi
+    if ! command -v cmake >/dev/null 2>&1; then
+      warn "--quick-switch-cpp requires CMake and the Qt 6 development packages."
+      exit 1
+    fi
+  fi
   if [ "$MODE" != "gui" ] && ! command -v cargo >/dev/null 2>&1; then
     warn "cargo (Rust) не найден — нужен для сборки CLI (kolira и др.)."
     warn "Установите: sudo pacman -S --needed rust  (или поставьте rustup)."
@@ -270,7 +286,15 @@ install_bundled_themes() {
   return 0
 }
 
-install_gui() {
+install_gui() (
+  local quick_switch_build=""
+  if [ "$NATIVE_QUICK_SWITCH" = "yes" ]; then
+    quick_switch_build="$(mktemp -d)"
+    trap 'rm -rf -- "$quick_switch_build"' EXIT
+    say "Building the experimental C++ Quick Switch"
+    cmake -S "$APP_SRC/quick-switch-native" -B "$quick_switch_build" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$quick_switch_build" --parallel 4
+  fi
   for required in "$APP_SRC/src/__main__.py" "$APP_SRC/kolira-manager.sh" \
     "$APP_SRC/resources/kolira.desktop" \
     "$APP_SRC/resources/kolira-quick-switch.desktop" \
@@ -330,6 +354,10 @@ install_gui() {
       --exclude='target' --exclude='tests' -cf - . |
       tar -C "$APPDIR" -xf -
   fi
+  if [ "$NATIVE_QUICK_SWITCH" = "yes" ]; then
+    install -m 755 "$quick_switch_build/kolira-quick-switch-native" \
+      "$APPDIR/quick-switch-native/kolira-quick-switch-native"
+  fi
   install -m 644 "$KIT_DIR/mcp/kolira_profile_mcp.py" "$APPDIR/kolira_profile_mcp.py"
   printf '%s\n' "installed by $KIT_DIR/scripts/install-kolira.sh" > "$APPDIR/$MARKER"
 
@@ -366,8 +394,8 @@ install_gui() {
   KIT_DIR_SED="${KIT_DIR_SED//&/\\&}"
   KIT_DIR_SED="${KIT_DIR_SED//|/\\|}"
 
-  # One launcher body for both entry points: the Quick Switch one passes
-  # --quick-switch so the same app tree starts the overlay, not the GUI.
+  # The Quick Switch launcher uses the native binary when installed.
+  # The Python entry point remains available for comparison.
   write_launcher() { # path [extra args]
     local body
     body=$(cat <<'LAUNCHER'
@@ -385,6 +413,10 @@ if [ ! -x "$APP_SH" ]; then
   exit 127
 fi
 
+NATIVE="$APP_DIR/quick-switch-native/kolira-quick-switch-native"
+if [ "@EXTRA@" = "--quick-switch" ] && [ "${KOLIRA_QUICK_SWITCH_BACKEND:-cpp}" != "python" ] && [ -x "$NATIVE" ]; then
+  exec "$NATIVE" "$@"
+fi
 exec "$APP_SH" @EXTRA@ "$@"
 LAUNCHER
 )
@@ -432,7 +464,7 @@ LAUNCHER
     say "Бэкап заменённых GUI-файлов: $GUI_BACKUP_DIR"
   fi
   handle_running_gui
-}
+)
 
 # Rust registers the selected interpreter and the first Quick Switch shortcut.
 register_gui() {

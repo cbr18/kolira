@@ -1,4 +1,4 @@
-"""Quick Switch: controller state machine, pre-flight and QML smoke test.
+"""Quick Switch: controller state machine, apply and QML smoke test.
 
 The overlay is a separate process, so the controller is tested directly and
 the QML is loaded offscreen with the real controller behind it.
@@ -38,31 +38,21 @@ SETTINGS = {
     "glow": True,
     "animation_speed": "standard",
     "apply_animation": True,
-    "reduced_motion": "system",
+    "reduced_motion": "off",
 }
 
-PREPARED = {
-    "name": "b",
-    "token": "deadbeef",
-    "fileCount": 12,
-    "missing": [],
-    "dependencies": [],
-    "actions": [],
-}
+APPLIED = '{"api":1,"ok":true,"data":{"outcome":"applied"}}'
 
 
 @pytest.fixture()
 def controller(monkeypatch):
     """A controller whose core calls are answered from fixtures."""
-    monkeypatch.setattr(qs, "_detect_system_reduced_motion", lambda: False)
 
     def fake_request(method, **_kwargs):
         if method == "quick_switch.get":
             return dict(SETTINGS)
         if method == "quick_switch.cards":
             return dict(CARDS)
-        if method == "quick_switch.prepare":
-            return dict(PREPARED)
         raise AssertionError(f"unexpected core call: {method}")
 
     monkeypatch.setattr(qs, "core_request", fake_request)
@@ -247,23 +237,52 @@ def test_wallpaper_progress_updates_do_not_rebuild_the_carousel(controller, monk
     assert [card["id"] for card in controller._themes] == ["still", "second"]
 
 
-def test_prepare_blockers_are_shown_instead_of_applying(controller, monkeypatch) -> None:
-    def fake_request(method, **_kwargs):
-        if method == "quick_switch.get":
-            return dict(SETTINGS)
-        if method == "quick_switch.cards":
-            return dict(CARDS)
-        if method == "quick_switch.prepare":
-            return {**PREPARED, "dependencies": [{"name": "Papirus"}]}
-        raise AssertionError(f"unexpected core call: {method}")
-
-    monkeypatch.setattr(qs, "core_request", fake_request)
+def test_apply_blockers_are_shown(controller, monkeypatch, tmp_path, qtbot) -> None:
+    stub = tmp_path / "kolira"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'test "$*" = "core quick_switch.apply" && cat >/dev/null || exit 2\n'
+        """echo '{"api":1,"ok":true,"data":{"outcome":"attention","dependencies":[{"name":"Papirus"}]}}'\n"""
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(stub))
     controller.initialize()
     controller.confirm()
-    assert controller.phase == "closing"
+    assert controller.phase == qs.CLOSING
     controller.beginApply()
-    assert controller.phase == "attention"
+    qtbot.waitUntil(lambda: controller.phase == qs.ATTENTION)
     assert any("Papirus" in line for line in controller.attention)
+
+
+def test_busy_apply_preserves_selection_for_enter_retry(
+    controller, monkeypatch, tmp_path, qtbot
+) -> None:
+    stub = tmp_path / "kolira"
+    requests = tmp_path / "requests"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'test "$*" = "core quick_switch.apply" || exit 2\n'
+        'cat >> "$KOLIRA_TEST_REQUESTS"\n'
+        'echo >> "$KOLIRA_TEST_REQUESTS"\n'
+        'if [ "$(wc -l < "$KOLIRA_TEST_REQUESTS")" -eq 1 ]; then\n'
+        """    echo '{"api":1,"ok":true,"data":{"outcome":"busy"}}'\n"""
+        f"else\n    echo '{APPLIED}'\nfi\n"
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(stub))
+    monkeypatch.setenv("KOLIRA_TEST_REQUESTS", str(requests))
+    controller.initialize()
+    controller.step(1)
+    assert not requests.exists()
+    controller.confirm()
+    controller.beginApply()
+    qtbot.waitUntil(lambda: controller.phase == qs.SELECT)
+    assert controller.current["name"] == "c"
+    assert "Enter" in controller.status
+    controller.confirm()
+    controller.beginApply()
+    qtbot.waitUntil(lambda: controller.phase == qs.REVEALING)
+    assert requests.read_text().splitlines() == ['{"name": "c"}', '{"name": "c"}']
 
 
 def test_blocking_lines_cover_missing_and_dependencies_only() -> None:
@@ -290,12 +309,12 @@ def test_slow_apply_survives_hiding_the_overlay(
     stub.write_text(
         "#!/bin/sh\n"
         'while [ ! -f "$KOLIRA_TEST_COMPLETE" ]; do sleep .05; done\n'
-        "echo '{}'\n"
+        f"echo '{APPLIED}'\n"
         f"exit {exit_code}\n"
     )
     stub.chmod(0o755)
     monkeypatch.setenv("KOLIRA_TEST_COMPLETE", str(complete))
-    monkeypatch.setattr(qs, "resolve_cli_bin", lambda: str(stub))
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(stub))
     controller._poll.setInterval(10_000)
     controller.initialize()
     closed = []
@@ -331,7 +350,7 @@ def test_slow_apply_survives_hiding_the_overlay(
 
 
 def test_apply_start_error_leaves_the_applying_screen(controller, monkeypatch, tmp_path, qtbot) -> None:
-    monkeypatch.setattr(qs, "resolve_cli_bin", lambda: str(tmp_path / "missing"))
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(tmp_path / "missing"))
     controller.initialize()
     controller._start_apply("b")
     qtbot.waitUntil(lambda: controller.phase == qs.ERROR)
@@ -380,12 +399,76 @@ def test_reduced_motion_follows_the_settings(controller) -> None:
     assert controller.reducedMotion is False
 
 
+def test_disabled_apply_animation_skips_closing(controller, monkeypatch) -> None:
+    controller.initialize()
+    controller._settings["apply_animation"] = False
+    started = []
+    monkeypatch.setattr(controller, "_start_apply", started.append)
+
+    controller.confirm()
+
+    assert started == ["b"]
+    assert controller.phase == qs.SELECT
+
+
+def test_system_motion_is_read_asynchronously(controller, monkeypatch, tmp_path, qtbot) -> None:
+    stub = tmp_path / "kreadconfig6"
+    stub.write_text("#!/bin/sh\nsleep 0.1\necho 1\n")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin")
+    controller.initialize()
+    controller._settings["reduced_motion"] = "system"
+
+    controller._probe_system_motion()
+
+    assert controller._motion_probe is not None
+    assert controller.phase == qs.SELECT
+    assert controller.reducedMotion
+    qtbot.waitUntil(lambda: controller._motion_probe is None)
+    assert not controller.reducedMotion
+
+
+def test_wallpaper_prefetch_runs_once_in_the_background(
+    controller, monkeypatch, tmp_path, qtbot
+) -> None:
+    stub = tmp_path / "kolira"
+    requests = tmp_path / "requests"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'test "$*" = "core wallpaper.prefetch" || exit 2\n'
+        'cat >> "$KOLIRA_TEST_REQUESTS"\n'
+        """echo '{"api":1,"ok":true,"data":{"started":["photo"]}}'\n"""
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(stub))
+    monkeypatch.setenv("KOLIRA_TEST_REQUESTS", str(requests))
+    reloads = []
+    monkeypatch.setattr(controller, "_load_wallpapers", lambda: reloads.append(True))
+
+    controller._prefetch_wallpapers("b")
+    controller._prefetch_wallpapers("b")
+
+    qtbot.waitUntil(lambda: reloads == [True])
+    assert requests.read_text() == '{"theme": "b"}'
+
+
 def test_cards_feed_shape_matches_the_core_contract(controller) -> None:
     controller.initialize()
     theme = controller.themes[1]
     assert theme["accent"] == "#22ff88"
     assert theme["swatches"] == ["#22ff88"]
     assert theme["preview"]["revision"] == "1-1"
+
+
+def test_thumbnail_updates_without_rebuilding_theme_cards(controller, qtbot) -> None:
+    controller.initialize()
+    with qtbot.assertNotEmitted(controller.themesChanged):
+        controller._store_thumbnail("b", "old", "/tmp/old.jpg")
+        assert controller.themeThumbnails == {}
+        with qtbot.waitSignal(controller.themeThumbnailsChanged):
+            controller._store_thumbnail("b", "1-1", "/tmp/fresh.jpg")
+    assert controller.themeThumbnails == {"b": "file:///tmp/fresh.jpg"}
+    assert controller.current["name"] == "b"
 
 
 def test_overlay_qml_loads_with_the_real_controller(controller) -> None:
@@ -407,6 +490,39 @@ def test_overlay_qml_loads_with_the_real_controller(controller) -> None:
     assert app is not None
 
 
+def test_search_enter_applies_visible_card_and_refuses_no_results(
+    controller, monkeypatch, qtbot
+) -> None:
+    from PySide6.QtCore import Qt, QUrl
+    from PySide6.QtQml import QQmlApplicationEngine, QQmlComponent
+    from PySide6.QtTest import QTest
+    import PySide6.QtQuick  # noqa: F401
+
+    engine = QQmlApplicationEngine()
+    engine.addImportPath("/usr/lib/qt6/qml")
+    engine.rootContext().setContextProperty("quickSwitch", controller)
+    component = QQmlComponent(
+        engine, QUrl.fromLocalFile(str(PROJECT_ROOT / "qml" / "quick-switch" / "HostSurface.qml"))
+    )
+    window = component.createWithInitialProperties({"primary": True})
+    assert window is not None
+    controller.initialize()
+    controller._settings["apply_animation"] = False
+    applied = []
+    monkeypatch.setattr(controller, "_start_apply", applied.append)
+    qtbot.waitUntil(window.isVisible)
+
+    QTest.keyClick(window, Qt.Key_Z)
+    QTest.keyClick(window, Qt.Key_Return)
+    assert applied == []
+    QTest.keyClick(window, Qt.Key_Backspace)
+    QTest.keyClick(window, Qt.Key_C)
+    assert controller.current["name"] == "c"
+    QTest.keyClick(window, Qt.Key_Left)
+    QTest.keyClick(window, Qt.Key_Return)
+    assert applied == ["c"]
+
+
 def test_overlay_runs_the_closing_animation_and_reaches_apply(monkeypatch, tmp_path) -> None:
     """The whole Enter path: closing animation → transaction → reveal.
 
@@ -422,33 +538,21 @@ def test_overlay_runs_the_closing_animation_and_reaches_apply(monkeypatch, tmp_p
             return dict(SETTINGS)
         if method == "quick_switch.cards":
             return dict(CARDS)
-        if method == "quick_switch.prepare":
-            return dict(PREPARED)
         raise AssertionError(f"unexpected core call: {method}")
 
     stub = tmp_path / "kolira"
     stub.write_text(
         "#!/bin/sh\n"
         'case "$1 $2" in\n'
-        '  "core quick_switch.get") echo \'{"api":1,"ok":true,"data":%s}\' ;;\n'
-        '  "core quick_switch.cards") echo \'{"api":1,"ok":true,"data":%s}\' ;;\n'
-        '  "core quick_switch.prepare") echo \'{"api":1,"ok":true,"data":%s}\' ;;\n'
+        '  "core quick_switch.apply") cat >/dev/null; '
+        f"echo '{APPLIED}' ;;\n"
         '  "core operation.list") echo \'{"api":1,"ok":true,"data":{"busy":true,'
         '"operations":[{"profile":"b","state":"applying"}]}}\' ;;\n'
-        "  apply*) "
-        'echo \'{"operation_id":"stub","applied":[],"errors":[],"backup":"/tmp/b",'
-        '"dependencies":[],"actions":[]}\' ;;\n'
-        "  *) echo '{\"api\":1,\"ok\":false,\"error\":\"stub\"}'; exit 1 ;;\n"
+        "  *) exit 1 ;;\n"
         "esac\n"
-        % (
-            __import__("json").dumps(SETTINGS),
-            __import__("json").dumps(CARDS),
-            __import__("json").dumps(PREPARED),
-        )
     )
     stub.chmod(0o755)
 
-    monkeypatch.setattr(qs, "_detect_system_reduced_motion", lambda: False)
     monkeypatch.setattr(qs, "core_request", fake_request)
     monkeypatch.setattr(qs, "resolve_cli_bin", lambda *args, **kwargs: str(stub))
     monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(stub))

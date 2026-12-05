@@ -307,12 +307,12 @@ pub(super) fn media_files(root: &Path) -> Result<BTreeMap<PathBuf, Kind>> {
     Ok(files)
 }
 
-pub(super) fn cards() -> Result<Vec<Card>> {
+pub(super) fn cards(themes: &[String]) -> Result<Vec<Card>> {
     let mut registered = BTreeMap::new();
     let mut hidden = BTreeSet::new();
     let mut catalog_cards = Vec::new();
-    for profile in profile::list_profiles()? {
-        if let Ok(catalog) = catalog::list(Some(&profile.name)) {
+    for name in themes {
+        if let Ok(catalog) = catalog::list(Some(name)) {
             for mut card in catalog.items {
                 let Some(path) = card.local_path.clone() else {
                     continue;
@@ -322,7 +322,7 @@ pub(super) fn cards() -> Result<Vec<Card>> {
                     continue;
                 }
                 registered.insert(path, (card.entry.title.clone(), card.poster_path.clone()));
-                card.entry.id = format!("theme:{}:{}", profile.name, card.entry.id);
+                card.entry.id = format!("theme:{name}:{}", card.entry.id);
                 catalog_cards.push(card);
             }
         }

@@ -450,6 +450,7 @@ pub fn request(method: &str, args: &Value) -> Result<Value> {
         ),
         "quick_switch.cards" => crate::quick_switch::cards(),
         "quick_switch.prepare" => crate::preview::prepare(args),
+        "quick_switch.apply" => crate::quick_switch::apply(str_arg(args, "name")?),
         "quick_switch.thumbnail" => crate::quick_switch::thumbnail(str_arg(args, "name")?),
         "quick_switch.set" => {
             let update = args

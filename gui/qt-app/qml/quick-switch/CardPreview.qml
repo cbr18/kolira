@@ -11,6 +11,7 @@ Item {
     property bool active: false
     property string shape: "rounded"
     property real skew: 0.18
+    property int motionDuration: 170
 
     readonly property var colors: (theme && theme.previewColors) ? theme.previewColors : ({})
     readonly property var appearance: (theme && theme.previewStyle) ? theme.previewStyle : ({})
@@ -89,7 +90,7 @@ Item {
             Math.min(720, Math.max(1, Math.ceil(root.width * Screen.devicePixelRatio))),
             Math.min(900, Math.max(1, Math.ceil(root.height * Screen.devicePixelRatio))))
         opacity: status === Image.Ready ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 220 } }
+        Behavior on opacity { NumberAnimation { duration: root.motionDuration } }
     }
 
     Kirigami.Icon {

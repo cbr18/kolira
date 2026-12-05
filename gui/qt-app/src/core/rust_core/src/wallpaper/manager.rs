@@ -88,12 +88,16 @@ fn selection_identity(entry: &Entry) -> Result<String> {
     ))?))
 }
 
-pub fn model(name: Option<&str>, all: bool) -> Result<Value> {
-    let active = profile::get_active_profile().unwrap_or_default();
-    let names: Vec<_> = profile::list_profiles()?
+fn theme_names() -> Result<Vec<String>> {
+    Ok(profile::list_profiles()?
         .into_iter()
         .map(|profile| profile.name)
-        .collect();
+        .collect())
+}
+
+pub fn model(name: Option<&str>, all: bool) -> Result<Value> {
+    let active = profile::get_active_profile().unwrap_or_default();
+    let names = theme_names()?;
     let name = name
         .or((!active.is_empty()).then_some(&active))
         .or_else(|| names.first().map(String::as_str));
@@ -105,7 +109,7 @@ pub fn model(name: Option<&str>, all: bool) -> Result<Value> {
         );
     }
     let (entries, default, mut errors) = if all {
-        (super::library::cards()?, None, Vec::new())
+        (super::library::cards(&names)?, None, Vec::new())
     } else {
         let catalog = catalog::list(name)?;
         (catalog.items, catalog.default_id, catalog.errors)
@@ -161,7 +165,7 @@ pub fn model(name: Option<&str>, all: bool) -> Result<Value> {
         let mut value = serde_json::to_value(&card)?;
         let path = card.local_path.as_ref().and_then(|path| path.to_str());
         let displayed = &state["displayed"];
-        let installed = provider::for_kind(card.entry.kind).is_ok();
+        let installed = providers.iter().any(|info| info.supports(card.entry.kind));
         value["provider_available"] = json!(installed);
         value["active"] = json!(
             !actual.is_empty()
@@ -712,7 +716,7 @@ pub fn apply(name: Option<&str>, id: &str, scaling: Option<&str>) -> Result<Valu
 
 pub fn apply_library(id: &str) -> Result<Value> {
     let _guard = operation::MutationGuard::acquire()?;
-    let card = super::library::cards()?
+    let card = super::library::cards(&theme_names()?)?
         .into_iter()
         .find(|card| card.entry.id == id)
         .context("Wallpaper is no longer in the library")?;

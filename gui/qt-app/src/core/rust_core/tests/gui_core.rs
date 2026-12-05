@@ -3097,6 +3097,64 @@ fn quick_switch_theme(h: &Home, name: &str, accent: &str, wallpaper: Option<&str
 }
 
 #[test]
+fn quick_switch_apply_checks_and_applies_under_one_appearance_lock() {
+    let h = Home::new();
+    h.seed();
+    quick_switch_theme(&h, "glass", "#57d68a", None);
+    h.write(
+        ".config/kolira/themes/glass/.config/kdeglobals",
+        "[General]\nAccentColor=87,214,138\n[Colors:Window]\nBackgroundNormal=16,17,20\n",
+    );
+    let manifest = h.path(".config/kolira/themes/glass/theme.json");
+    let mut package: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    package["values"]
+        .as_object_mut()
+        .unwrap()
+        .remove("color_scheme");
+    package.as_object_mut().unwrap().remove("wallpaper");
+    package["values"]["icon_theme"] = json!("KoliraIntegrationTestMissingIcons");
+    fs::write(&manifest, package.to_string()).unwrap();
+    let live = h.path(".config/kdeglobals");
+    let before = fs::read(&live).unwrap();
+
+    let lock = fs::File::create(h.path(".config/kolira/appearance.lock")).unwrap();
+    lock.try_lock().unwrap();
+    assert_eq!(
+        h.rpc("quick_switch.apply", json!({"name": "glass"})),
+        json!({"outcome": "busy"})
+    );
+    drop(lock);
+    let attention = h.rpc("quick_switch.apply", json!({"name": "glass"}));
+    assert_eq!(attention["outcome"], "attention");
+    assert!(attention["missing"].as_array().unwrap().iter().any(|item| {
+        item["field"] == "icon_theme" && item["name"] == "KoliraIntegrationTestMissingIcons"
+    }));
+    assert_eq!(fs::read(&live).unwrap(), before);
+    assert!(!h.path(".config/kolira/active-profile").exists());
+    assert_eq!(h.rpc("operation.list", json!({}))["operations"], json!([]));
+
+    h.write(
+        ".local/share/icons/KoliraIntegrationTestMissingIcons/index.theme",
+        "[Icon Theme]\n",
+    );
+    let applied = h.rpc("quick_switch.apply", json!({"name": "glass"}));
+    assert_eq!(applied["outcome"], "applied");
+    assert!(applied["report"]["backup"].is_string());
+    assert_ne!(fs::read(&live).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(h.path(".config/kolira/active-profile"))
+            .unwrap()
+            .trim(),
+        "glass"
+    );
+    let history = h.rpc("operation.list", json!({}));
+    let operations = history["operations"].as_array().unwrap();
+    assert_eq!(operations.len(), 1);
+    assert_eq!(operations[0]["state"], "succeeded");
+    assert_eq!(operations[0]["source"], "gui");
+}
+
+#[test]
 fn quick_switch_defaults_merge_and_reject_bad_values() {
     let h = Home::new();
     let defaults = h.rpc("quick_switch.get", json!({}));

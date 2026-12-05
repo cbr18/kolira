@@ -1987,9 +1987,22 @@ pub(crate) const KEPT_WHEN_MISSING: &[&str] = &[
 ];
 
 pub fn apply(name: &str, options: &ApplyOptions) -> Result<ApplyReport> {
-    crate::operation::run(name, || apply_inner(name, options))
+    crate::operation::run(name, || apply_inner(name, options, false))
 }
-fn apply_inner(name: &str, options: &ApplyOptions) -> Result<ApplyReport> {
+/// Apply after Quick Switch checked resources and dependencies under the appearance lock.
+pub(crate) fn apply_checked(name: &str) -> Result<ApplyReport> {
+    let options = ApplyOptions {
+        skip_dependencies: true,
+        ..Default::default()
+    };
+    crate::operation::run(name, || apply_inner(name, &options, true))
+}
+
+fn apply_inner(
+    name: &str,
+    options: &ApplyOptions,
+    requirements_checked: bool,
+) -> Result<ApplyReport> {
     validate_profile_name(name)?;
     let dir = profile_dir(name)?;
     let mut package = load(&dir)?;
@@ -2038,7 +2051,9 @@ fn apply_inner(name: &str, options: &ApplyOptions) -> Result<ApplyReport> {
             }
         }
     }
-    report.missing = check(name)?;
+    if !requirements_checked {
+        report.missing = check(name)?;
+    }
     if !options.skip_dependencies {
         let (required, optional) = needed_split(name)?;
         report.dependencies = required;
@@ -2059,7 +2074,7 @@ fn apply_inner(name: &str, options: &ApplyOptions) -> Result<ApplyReport> {
         let outcome = apply_dependency_policies(name, &mut report);
         crate::operation::note_report(serde_json::to_value(&report)?)?;
         outcome?;
-    } else {
+    } else if !requirements_checked {
         report.dependencies = needed(name)?;
     }
     crate::operation::note_report(serde_json::to_value(&report)?)?;
