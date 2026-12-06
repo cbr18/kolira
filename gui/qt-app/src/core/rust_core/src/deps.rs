@@ -90,7 +90,15 @@ pub(crate) fn roots(kind: &str) -> Vec<PathBuf> {
     let home = home_dir();
     let data = data_home();
     match kind {
-        "icons" | "cursors" => vec![
+        "icons" => {
+            let dirs = std::env::var_os("XDG_DATA_DIRS").filter(|dirs| !dirs.is_empty())
+                .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+            [data.join("icons"), home.join(".icons")]
+                .into_iter()
+                .chain(std::env::split_paths(&dirs).filter(|p| p.is_absolute()).map(|p| p.join("icons")))
+                .collect()
+        }
+        "cursors" => vec![
             data.join("icons"),
             home.join(".icons"),
             "/usr/share/icons".into(),
@@ -144,6 +152,78 @@ pub(crate) fn roots(kind: &str) -> Vec<PathBuf> {
 /// directories before system ones).
 pub fn locate(kind: &str, name: &str) -> Option<PathBuf> {
     locate_all(kind, name).into_iter().next()
+}
+
+/// Read inherited icon themes from the effective index, without querying a store.
+/// Keep the immediate parent names so the dependency page can explain each match.
+pub(crate) fn icon_fallbacks(theme: &str, snapshot: Option<&Path>) -> Vec<(String, Dependency)> {
+    let index = |name: &str| {
+        let bundled = snapshot.map(|dir| dir.join(".local/share/icons").join(name).join("index.theme"))
+            .filter(|path| path.is_file());
+        bundled.or_else(|| locate("icons", name).map(|dir| dir.join("index.theme")))
+    };
+    let has_pacman = which::which("pacman").is_ok();
+    let mut result = Vec::new();
+    for (name, inherited_by) in icon_inheritance(theme, |name| {
+        fs::read_to_string(index(name)?).ok()
+    }) {
+        if snapshot.is_some_and(|dir| dir.join(".local/share/icons").join(&name).join("index.theme").is_file()) {
+            continue;
+        }
+        let package = match name.as_str() {
+            "Cosmic" => Some("cosmic-icon-theme"),
+            "Papirus" | "Papirus-Dark" | "Papirus-Light" | "ePapirus" | "ePapirus-Dark" => Some("papirus-icon-theme"),
+            "Adwaita" => Some("adwaita-icon-theme"),
+            "breeze" | "breeze-dark" => Some("breeze-icons"),
+            "hicolor" => Some("hicolor-icon-theme"),
+            _ => None,
+        }.filter(|_| has_pacman);
+        let mut dependency = Dependency {
+            kind: "icons".into(),
+            name,
+            source: "none".into(),
+            optional: true,
+            ..Dependency::default()
+        };
+        if let Some(package) = package {
+            dependency.source = "package".into();
+            dependency.id = package.into();
+            dependency.url = format!("https://archlinux.org/packages/?q={package}");
+            dependency.exact = true;
+        }
+        result.extend(inherited_by.into_iter().map(|parent| (parent, dependency.clone())));
+    }
+    result
+}
+
+fn icon_inheritance(
+    theme: &str,
+    read_index: impl Fn(&str) -> Option<String>,
+) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut parents = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![theme.to_owned()];
+    while let Some(child) = pending.pop() {
+        if !safe_name(&child) || !visited.insert(child.clone()) {
+            continue;
+        }
+        let Some(inherits) = read_index(&child)
+            .and_then(|index| crate::field::ini_get(&index, "Icon Theme", "Inherits"))
+        else {
+            continue;
+        };
+        for name in inherits.split(',').map(str::trim).filter(|name| safe_name(name)) {
+            if name == child || name == theme || name.contains('\\') || name.chars().any(char::is_control) {
+                continue;
+            }
+            parents.entry(name.into()).or_default().insert(child.clone());
+            if !visited.contains(name) {
+                pending.push(name.into());
+            }
+        }
+    }
+    parents
 }
 
 /// Every installed copy of asset `name` (a user copy may shadow a packaged
@@ -735,14 +815,22 @@ pub fn detect(
         if builtin(kind, &name) {
             continue;
         }
-        if *kind == "icons"
-            && dir
+        if *kind == "icons" {
+            // Inherited parent icon themes the theme relies on (Papirus →
+            // Adwaita, hicolor…). Added even when the icon theme itself ships
+            // in the snapshot, because its parents usually do not;
+            // `icon_fallbacks` skips the parents that are bundled.
+            for (_, dependency) in icon_fallbacks(&name, Some(dir)) {
+                add(dependency);
+            }
+            if dir
                 .join(".local/share/icons")
                 .join(&name)
                 .join("index.theme")
                 .is_file()
-        {
-            continue;
+            {
+                continue;
+            }
         }
         let paths = locate_all(kind, &name);
         if paths.first().is_some_and(|p| bundled(p)) {
@@ -1012,9 +1100,58 @@ pub fn root_command(deps: &[&Dependency]) -> Option<String> {
     }
 }
 
-/// Run `command` in a terminal window the user sees (konsole, kitty,
-/// alacritty, ghostty — the first installed). The Rust terminal worker publishes
-/// the package result before exit, without an extra Enter prompt.
+/// Args that make terminal `bin` run the following command in a new window.
+/// `None` = we do not know how to drive this terminal.
+fn terminal_args(bin: &str) -> Option<Vec<&'static str>> {
+    match bin {
+        "konsole" => Some(vec!["--nofork", "-e"]),
+        "kitty" | "foot" => Some(vec![]),
+        "alacritty" | "ghostty" => Some(vec!["-e"]),
+        "wezterm" => Some(vec!["start", "--"]),
+        _ => None,
+    }
+}
+
+/// Terminals to try, in order: the user's KDE default first (if we can drive
+/// it), then a fixed fallback list. Unknown or duplicate entries are dropped.
+fn terminal_candidates(default: Option<&str>) -> Vec<(String, Vec<&'static str>)> {
+    let order = default
+        .into_iter()
+        .map(str::to_string)
+        .chain(
+            ["konsole", "kitty", "alacritty", "ghostty", "foot", "wezterm"]
+                .into_iter()
+                .map(str::to_string),
+        )
+        .collect::<Vec<_>>();
+    let mut out: Vec<(String, Vec<&'static str>)> = Vec::new();
+    for bin in order {
+        if out.iter().any(|(b, _)| *b == bin) {
+            continue;
+        }
+        if let Some(args) = terminal_args(&bin) {
+            out.push((bin, args));
+        }
+    }
+    out
+}
+
+/// The terminal the user selected in KDE (`kdeglobals` → `[General]`), if any.
+fn kde_default_terminal() -> Option<String> {
+    let globals = crate::paths::config_home().join("kdeglobals");
+    crate::config_parser::ini_group_key(&globals, "General", "TerminalApplication")
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            crate::config_parser::ini_group_key(&globals, "General", "TerminalService")
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().strip_suffix(".desktop").unwrap_or(&s).to_string())
+        })
+}
+
+/// Run `command` in a terminal window the user sees (the KDE default first,
+/// then konsole, kitty, alacritty, ghostty, foot, wezterm — the first
+/// installed). The Rust terminal worker publishes the package result before
+/// exit, without an extra Enter prompt.
 pub fn run_in_terminal(command: &str) -> Result<String> {
     if std::env::var("KTM_THEME_NO_APPLY").as_deref() == Ok("1") {
         return Ok("no terminal (KTM_THEME_NO_APPLY)".into());
@@ -1022,18 +1159,13 @@ pub fn run_in_terminal(command: &str) -> Result<String> {
     let work = tempfile::Builder::new().prefix("ktm-package-").tempdir()?;
     let result = work.path().join("result.json");
     let exe = std::env::current_exe()?;
-    for (bin, args) in [
-        ("konsole", vec!["--nofork", "-e"]),
-        ("kitty", vec![]),
-        ("alacritty", vec!["-e"]),
-        ("ghostty", vec!["-e"]),
-    ] {
-        if which::which(bin).is_err() {
+    for (bin, args) in terminal_candidates(kde_default_terminal().as_deref()) {
+        if which::which(&bin).is_err() {
             continue;
         }
         crate::dependency_jobs::event("waiting", "System packages: see the terminal");
-        let mut child = std::process::Command::new(bin)
-            .args(args)
+        let mut child = std::process::Command::new(&bin)
+            .args(&args)
             .arg(&exe)
             .args(["dependencies", "terminal-worker"])
             .arg(&result)
@@ -1047,7 +1179,7 @@ pub fn run_in_terminal(command: &str) -> Result<String> {
             if let Ok(bytes) = fs::read(&result) {
                 let value: Value = serde_json::from_slice(&bytes)?;
                 if value["ok"] == true {
-                    return Ok(bin.into());
+                    return Ok(bin);
                 }
                 bail!("package manager failed; see the terminal output, then refresh and retry");
             }
@@ -1062,7 +1194,7 @@ pub fn run_in_terminal(command: &str) -> Result<String> {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
-    bail!("no terminal found (konsole, kitty, alacritty, ghostty) — run: {command}")
+    bail!("no terminal found (konsole, kitty, alacritty, ghostty, foot, wezterm) — run: {command}")
 }
 
 /// Command the user runs for a package dependency (we never sudo).
@@ -1729,6 +1861,94 @@ mod tests {
             theme_dirs(flat.path(), "kvantum"),
             vec![(flat.path().to_path_buf(), "Sandstone".to_string())]
         );
+    }
+
+    #[test]
+    fn icon_inheritance_walks_the_parent_chain_safely() {
+        // A → B → C, with a cycle C → A and a rejected (unsafe) parent name.
+        let read = |name: &str| match name {
+            "A" => Some("[Icon Theme]\nInherits=B, C\n".to_string()),
+            "B" => Some("[Icon Theme]\nInherits=C\n".to_string()),
+            "C" => Some("[Icon Theme]\nInherits=A, ../evil, .hidden\n".to_string()),
+            _ => None,
+        };
+        let parents = icon_inheritance("A", read);
+        // B and C are inherited (C via B and directly); the cycle back to A and
+        // the unsafe names never become parents.
+        assert!(parents.contains_key("B"), "{parents:?}");
+        assert!(parents.contains_key("C"), "{parents:?}");
+        assert!(!parents.contains_key("A"), "theme is never its own parent");
+        assert!(!parents.contains_key("../evil"), "{parents:?}");
+        assert!(!parents.contains_key(".hidden"), "{parents:?}");
+        // C is reached from both A and B.
+        let c = &parents["C"];
+        assert!(c.contains("A") && c.contains("B"), "{c:?}");
+    }
+
+    #[test]
+    fn icon_fallbacks_skip_bundled_parents_and_map_packages() {
+        let snap = tempfile::tempdir().unwrap();
+        let icons = snap.path().join(".local/share/icons");
+        // Custom inherits Papirus (bundled) and hicolor (not bundled);
+        // Papirus inherits Adwaita (not bundled).
+        fs::create_dir_all(icons.join("Custom")).unwrap();
+        fs::write(
+            icons.join("Custom/index.theme"),
+            "[Icon Theme]\nInherits=Papirus,hicolor\n",
+        )
+        .unwrap();
+        fs::create_dir_all(icons.join("Papirus")).unwrap();
+        fs::write(
+            icons.join("Papirus/index.theme"),
+            "[Icon Theme]\nInherits=Adwaita,hicolor\n",
+        )
+        .unwrap();
+
+        let fallbacks = icon_fallbacks("Custom", Some(snap.path()));
+        let names: Vec<&str> = fallbacks.iter().map(|(_, d)| d.name.as_str()).collect();
+        assert!(names.contains(&"hicolor"), "{names:?}");
+        assert!(names.contains(&"Adwaita"), "{names:?}");
+        assert!(
+            !names.contains(&"Papirus"),
+            "a parent bundled in the snapshot is not a dependency: {names:?}"
+        );
+        // Every fallback is an optional icon dependency (never a blocker).
+        assert!(
+            fallbacks.iter().all(|(_, d)| d.kind == "icons" && d.optional),
+            "{fallbacks:?}"
+        );
+        // When pacman is present the known parents carry their package id.
+        if which::which("pacman").is_ok() {
+            let adwaita = fallbacks.iter().find(|(_, d)| d.name == "Adwaita").unwrap();
+            assert_eq!(adwaita.1.source, "package", "{adwaita:?}");
+            assert_eq!(adwaita.1.id, "adwaita-icon-theme", "{adwaita:?}");
+        }
+    }
+
+    #[test]
+    fn terminal_candidates_honor_the_kde_default_first() {
+        // The KDE default leads, duplicates are dropped, unknown names are
+        // skipped, and the fixed fallback list follows.
+        let list = terminal_candidates(Some("kitty"));
+        assert_eq!(list[0].0, "kitty", "{list:?}");
+        assert_eq!(list[0].1, Vec::<&str>::new());
+        assert_eq!(list.len(), 6, "kitty not repeated: {list:?}");
+        assert_eq!(list[1].0, "konsole");
+
+        // A default we cannot drive is ignored; the fallback list is intact.
+        let list = terminal_candidates(Some("xterm"));
+        assert_eq!(list[0].0, "konsole", "{list:?}");
+        assert!(!list.iter().any(|(b, _)| b == "xterm"));
+
+        // No default at all → just the fallback list.
+        let list = terminal_candidates(None);
+        assert_eq!(list[0].0, "konsole");
+        assert_eq!(list.len(), 6);
+
+        // wezterm/foot are drivable and appear once.
+        let list = terminal_candidates(Some("wezterm"));
+        assert_eq!(list[0].0, "wezterm");
+        assert_eq!(list.iter().filter(|(b, _)| b == "wezterm").count(), 1);
     }
 
     #[test]
