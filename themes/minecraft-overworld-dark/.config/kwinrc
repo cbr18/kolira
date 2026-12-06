@@ -12,7 +12,7 @@ RefractionEdgeSize=14
 RefractionMode=1
 RefractionNormalPow=4
 RefractionStrength=14
-WindowClasses=plasmashell\nswaync\norg.telegram.desktop\nTelegramDesktop\nkotatogramdesktop\nKotatogramDesktop
+WindowClasses=plasmashell\nswaync\norg.telegram.desktop\nTelegram\nTelegramDesktop\nkotatogramdesktop\nKotatogram\nKotatogramDesktop
 
 [Plugins]
 better_blur_dxEnabled=true
