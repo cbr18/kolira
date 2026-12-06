@@ -243,4 +243,4 @@ if __name__ == "__main__":
     parser.add_argument("binary")
     args = parser.parse_args()
     for scenario in SCENARIOS:
-        smoke(args.binary, Path(__file__).resolve().parent.parent, scenario)
+        smoke(args.binary, Path(__file__).resolve().parents[2] / "gui/qt-app", scenario)

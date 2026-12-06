@@ -320,30 +320,18 @@ qml/
 
 ### Quick Switch (separate process)
 
-On this experimental branch, install the C++ Quick Switch with system Qt 6
-development libraries, a C++17 compiler and CMake.
-
-```bash
-./scripts/install-kolira.sh --only-gui --quick-switch-cpp
-KOLIRA_QUICK_SWITCH_BACKEND=python kolira-quick-switch --preview
-```
-
-The native host loads the same `HostSurface.qml` and calls the Rust CLI for
-theme cards, status, preparation checks, application and wallpaper actions.
-Both shortcut entries use the installed backend. The wallpaper shortcut checks
-the appearance lock asynchronously and shows a desktop notification if another
-operation owns it. The wallpaper feed only offers local media with an available
-provider. It updates posters and download progress while keeping the selection.
-Setting
-`KOLIRA_QUICK_SWITCH_BACKEND=python` selects the Python overlay for that launch.
-The standard GUI-only installer selects Python again.
+The standard GUI installer builds and installs the C++ overlay. It requires
+CMake, a C++17 compiler and the system Qt 6 development libraries. The launcher
+loads the shared `HostSurface.qml` and uses the Rust CLI for theme and wallpaper
+operations. Updating keeps the same launchers, KDE action IDs and user data.
+The build completes before the installer replaces existing files.
 
 To build and test the native host from the repository root, run:
 
 ```bash
 cmake -S gui/qt-app/quick-switch-native -B /tmp/kolira-quick-build -DCMAKE_BUILD_TYPE=Release
 cmake --build /tmp/kolira-quick-build
-python3 gui/qt-app/quick-switch-native/test_smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
+python3 tests/e2e/quick-switch-native-smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
 ```
 
 The Wayland integration test runs `tests/e2e/quick-switch-native.py BINARY CLI`
@@ -353,35 +341,25 @@ installed Smart Video Wallpaper Reborn package and its Qt QML module. Pass
 `--skip-video` for an image-only environment. The test exercises both
 KGlobalAccel actions and verifies the live wallpaper provider and path.
 
-`kolira-quick-switch` → `kolira-manager.sh --quick-switch` → `python -m src
---quick-switch` → `src/quick_switch_app.py`. It builds its own
-`QQmlApplicationEngine`, loads `qml/quick-switch/HostSurface.qml` once per screen
-and never touches the main window, the tray, the Inspector or `MainController`.
+The `kolira-quick-switch` launcher executes the native Quick Switch host. It
+creates a `QQmlApplicationEngine` and loads `HostSurface.qml` once per screen.
+The main window, tray and Inspector run in the separate main application.
 
-The hotkey launches the desktop entry again, so the process is a **toggle**:
-a second launch connects to `QLocalServer("kolira-quick-switch")`, the running
-overlay closes and the new process exits. During `preparing`/`applying` the
-request is ignored — a hotkey must not hide a running transaction.
+A second launch connects to `QLocalServer("kolira-quick-switch")`. The active
+overlay toggles closed or changes modes. During theme application the active
+overlay waits for the Rust transaction. The wallpaper shortcut probes the
+appearance lock asynchronously and shows a notification if the lock is busy.
+The theme overlay checks the lock on Enter.
 
-The overlay also refuses to open while another process is applying a theme.
-Before it builds any window it calls the cheap `operation.busy` probe; if the
-cross-process appearance lock is held it shows a passive notification and exits
-without opening (preview mode, which never applies, is still allowed). This
-avoids the confusing "could not apply" failure that used to happen when the hotkey
-was pressed mid-transaction. The probe fails open — an unreachable core never
-blocks the overlay.
-
-The automatic close timer uses the same guard as the hotkey. If applying
-a theme takes 45 seconds, the overlay offers to hide with Esc while the Rust process
-finishes. The overlay exits on success and reappears on error. Progress uses
-one outstanding paged `operation.list` request at a time, which skips
-verification of backup contents.
+If applying a theme takes 45 seconds, the overlay offers to hide with Esc while
+Rust finishes. It exits on success and reappears on error. Progress uses one
+outstanding paged `operation.list` request at a time.
 
 ```
-src/
-├── quick_switch_app.py         # QGuiApplication, one surface per monitor, visibility, toggle
-├── quick_switch_controller.py  # phases, apply, real stages
-└── qml_runtime.py              # system QML import paths (shared with __main__.py)
+quick-switch-native/
+├── main.cpp               # application, monitor surfaces and toggle socket
+├── switch_controller.cpp  # phases, Rust requests and progress
+└── switch_controller.h    # QML properties and actions
 
 qml/quick-switch/
 ├── HostSurface.qml        # layer-shell window (org.kde.layershell as LayerShell)
@@ -403,7 +381,7 @@ qml/quick-switch/
   the outline; `content` must be `layer.enabled` + invisible to be a texture
   provider, and the mask item is never drawn.
 - **Antialiasing.** The overlay surface is created with 4× MSAA
-  (`QSurfaceFormat.setSamples(4)` in `quick_switch_app.py`) and the card's
+  (configured in `quick-switch-native/main.cpp`) and the card's
   `content`/glow layers use `layer.samples: 4`, so the non-rectangular outlines
   (rounded corners, parallelogram diagonals) are smooth instead of stair-stepped.
 - **Thumbnails.** The first open renders small JPEGs into

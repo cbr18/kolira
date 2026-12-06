@@ -30,15 +30,17 @@ jobs:
         run: cargo test
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Install installer test dependencies
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ qt6-base-dev qt6-declarative-dev shellcheck
       - name: Installer and CLI regressions
         working-directory: .
         run: bash tests/test-scripts.sh
       - name: Shell static analysis
         working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck scripts/*.sh tests/test-scripts.sh
+        run: shellcheck scripts/*.sh tests/test-scripts.sh
 
   # ── Python GUI tests — required offscreen checks ─────────────────────────
   python-gui:
@@ -76,6 +78,22 @@ jobs:
         run: |
           export PATH="$(pwd)/src/core/rust_core/target/release:$PATH"
           python -m pytest tests/ -q
+
+  native-quick-switch:
+    name: C++ Quick Switch
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build and Plasma QML dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed git base-devel cmake python
+          qt6-base qt6-declarative qt6-5compat kirigami layer-shell-qt
+      - uses: actions/checkout@v7
+      - name: Build and test offscreen
+        run: |
+          cmake -S gui/qt-app/quick-switch-native -B /tmp/kolira-quick-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/kolira-quick-build --parallel 4
+          python3 tests/e2e/quick-switch-native-smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
 
   # ── Security scan (deps + secrets) — informational, never blocks ──────────
   security:

@@ -112,7 +112,7 @@ void QuickSwitchController::core(const QString &method, const QVariantMap &argum
         [callback = std::move(callback)](const Reply &reply) {
         const auto envelope = reply.json();
         if (reply.success && (envelope.value(u"api"_s).toInt() != 1 || !flag(envelope, u"ok"_s)))
-            callback({false, reply.output, QObject::tr("Invalid response from the Kolira core.")});
+            callback({false, reply.output, tr("Invalid response from the Kolira core.")});
         else
             callback(reply);
     }, timeout);

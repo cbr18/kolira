@@ -39,6 +39,7 @@
 | kolira (копия приложения) | `~/.local/share/kolira/` |
 | обёртка `kolira` | `~/.local/bin/` |
 | обёртка `kolira-quick-switch` | `~/.local/bin/` |
+| бинарник Quick Switch на C++ | `~/.local/share/kolira/quick-switch-native/` |
 | ярлык | `~/.local/share/applications/kolira.desktop` |
 | ярлык переключателя (для глобальной клавиши) | `~/.local/share/applications/kolira-quick-switch.desktop` |
 | иконка | `~/.local/share/icons/hicolor/scalable/apps/kolira-icon.svg` |
@@ -49,7 +50,9 @@
 
 Только CLI: `install-kolira.sh --only-cli`. Только GUI:
 `install-kolira.sh --only-gui` (для работы приложения CLI уже должен
-быть установлен). Venv создаётся лишь если в системе нет PySide6.
+быть установлен). Установка GUI собирает C++-оверлей через CMake и системный
+Qt 6 до замены файлов. Venv для основного окна создаётся при отсутствии
+системного PySide6.
 
 Данные (профили, бэкапы, настройки) живут отдельно, в
 `$XDG_CONFIG_HOME/kolira/` (по умолчанию `~/.config/kolira/`). При первой

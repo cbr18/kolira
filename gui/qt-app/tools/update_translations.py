@@ -1,4 +1,4 @@
-"""Extract QML/Python strings and compile the merged Russian catalogue.
+"""Extract QML/C++/Python strings and compile the merged Russian catalogue.
 
 Run from any directory: python3 gui/qt-app/tools/update_translations.py.
 LUPDATE, PYLUPDATE6 and LRELEASE override Qt tool executable paths.
@@ -17,9 +17,9 @@ def main() -> None:
     py_ts = str(app / "i18n/py_ru.ts")
     qm = str(app / "i18n/kolira_ru.qm")
     commands = [
-        [os.environ.get("LUPDATE", "lupdate"), "qml", "-ts", qml_ts],
+        [os.environ.get("LUPDATE", "lupdate"), "qml", "quick-switch-native", "-ts", qml_ts],
         [sys.executable, "tools/gen_i18n_strings.py"],
-        [os.environ.get("PYLUPDATE6", "pylupdate6"), "src", "--ts", py_ts],
+        [os.environ.get("PYLUPDATE6", "pylupdate6"), "src", "--no-obsolete", "--ts", py_ts],
         [sys.executable, "tools/gen_i18n_strings.py", "--fill"],
         [os.environ.get("LRELEASE", "lrelease"), qml_ts, py_ts, "-qm", qm],
     ]

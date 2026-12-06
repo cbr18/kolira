@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(kolira_quick_switch_native LANGUAGES CXX)
 
-find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Network Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Network Qml Quick)
 qt_add_executable(kolira-quick-switch-native
     main.cpp
     switch_controller.cpp

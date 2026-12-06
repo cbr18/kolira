@@ -857,6 +857,15 @@ check_installed "$FAKE_HOME/.local/share/applications/kolira-quick-switch.deskto
   "quick switch desktop entry installed"
 check_installed "$FAKE_HOME/.local/share/kolira/qml/quick-switch/HostSurface.qml" \
   "quick switch QML shipped with the copy"
+check_installed "$FAKE_HOME/.local/share/kolira/quick-switch-native/kolira-quick-switch-native" \
+  "native quick switch executable installed by default"
+if env -i HOME="$FAKE_HOME" XDG_DATA_HOME="$FAKE_HOME/.local/share" \
+  PATH="/usr/bin:/bin" QT_QPA_PLATFORM=offscreen KOLIRA_QUICK_SWITCH_BACKEND=python \
+  "$FAKE_HOME/.local/bin/kolira-quick-switch" --help 2>&1 | grep -q 'Kolira Quick Switch (C++)'; then
+  ok "quick switch launcher starts C++ even with the old backend variable"
+else
+  fail "quick switch launcher did not start the native executable"
+fi
 check_installed "$FAKE_HOME/.local/share/icons/hicolor/scalable/apps/kolira-icon.svg" \
   "app icon installed"
 
@@ -885,6 +894,29 @@ case "$out" in
   *) fail "launcher message unexpected: $out" ;;
 esac
 
+# An upgrade must remove the old Python overlay and preserve user data.
+OLD_APP="$FAKE_HOME/.local/share/kolira"
+OLD_LAUNCHER="$FAKE_HOME/.local/bin/kolira-quick-switch"
+mkdir -p "$FAKE_HOME/.config/kolira" "$FAKE_HOME/.local/share/wallpapers/Kolira/test" "$TMP_ROOT/failing-cmake"
+printf 'old overlay\n' > "$OLD_APP/src/quick_switch_app.py"
+printf 'old controller\n' > "$OLD_APP/src/quick_switch_controller.py"
+printf '#!/bin/sh\nexit 0\n' > "$OLD_LAUNCHER"
+printf '{"quick_switch":{"hotkey":"Meta+Alt+K"}}\n' > "$FAKE_HOME/.config/kolira/app-preferences.json"
+printf 'wallpaper contents\n' > "$FAKE_HOME/.local/share/wallpapers/Kolira/test/keep.png"
+printf '#!/bin/sh\nexit 1\n' > "$TMP_ROOT/failing-cmake/cmake"
+chmod +x "$TMP_ROOT/failing-cmake/cmake"
+
+if env -i HOME="$FAKE_HOME" XDG_DATA_HOME="$FAKE_HOME/.local/share" \
+  PATH="$TMP_ROOT/failing-cmake:/usr/bin:/bin" \
+  bash "$SCRIPT_DIR/scripts/install-kolira.sh" --only-gui --no-venv >/dev/null 2>&1; then
+  fail "failed native build allowed a partial upgrade"
+elif [ "$(cat "$OLD_APP/src/quick_switch_app.py")" = "old overlay" ] &&
+     [ "$(tail -n 1 "$OLD_LAUNCHER")" = "exit 0" ]; then
+  ok "failed native build leaves the installed Python overlay and launcher usable"
+else
+  fail "failed native build touched the existing installation"
+fi
+
 # A re-install must keep working (and back up the previous tree) without
 # dragging dev artifacts into the backup.
 mkdir -p "$FAKE_HOME/.local/share/kolira/.venv/bin" \
@@ -911,6 +943,15 @@ if [ -e "$backup_dir/app/.venv" ] || [ -e "$backup_dir/app/src/core/rust_core/ta
   fail "backup kept .venv / rust_core target"
 else
   ok "backup prunes .venv and rust_core target"
+fi
+
+if [ ! -e "$OLD_APP/src/quick_switch_app.py" ] && [ ! -e "$OLD_APP/src/quick_switch_controller.py" ] &&
+   grep -q 'Meta+Alt+K' "$FAKE_HOME/.config/kolira/app-preferences.json" &&
+   [ "$(cat "$FAKE_HOME/.local/share/wallpapers/Kolira/test/keep.png")" = "wallpaper contents" ] &&
+   grep -q 'quick-switch-native/kolira-quick-switch-native' "$OLD_LAUNCHER"; then
+  ok "upgrade removes the Python overlay and keeps shortcut and wallpaper data"
+else
+  fail "upgrade did not migrate the overlay or preserve user data"
 fi
 
 # A copy running from the installed app dir keeps the old code: the installer

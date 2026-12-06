@@ -2257,6 +2257,80 @@
     </message>
 </context>
 <context>
+    <name>QuickSwitchController</name>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="56"/>
+        <source>Тема ещё применяется. Esc скроет оверлей.</source>
+        <translation>Тема ещё применяется. Esc скроет оверлей.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="115"/>
+        <source>Invalid response from the Kolira core.</source>
+        <translation>Некорректный ответ ядра Kolira.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="147"/>
+        <source>Тема ещё применяется. Откройте переключатель после завершения.</source>
+        <translation>Тема ещё применяется. Откройте переключатель после завершения.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="253"/>
+        <source>Не удалось прочитать список тем: {error}</source>
+        <translation>Не удалось прочитать список тем: {error}</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="326"/>
+        <source>Could not read the wallpaper collection.</source>
+        <translation>Не удалось прочитать коллекцию обоев.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="431"/>
+        <source>Wallpaper download action failed.</source>
+        <translation>Не удалось выполнить действие с загрузкой обоев.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="503"/>
+        <source>Video wallpapers need the Smart Video Wallpaper Reborn plugin — install it from Kolira → Dependencies.</source>
+        <translation>Для видеообоев нужен плагин Smart Video Wallpaper Reborn. Установите его в разделе «Зависимости» Kolira.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="527"/>
+        <source>Не выбрана тема</source>
+        <translation>Не выбрана тема</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="554"/>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="587"/>
+        <source>Применение не удалось</source>
+        <translation>Применение не удалось</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="565"/>
+        <source>Другая смена оформления ещё идёт. Нажмите Enter, чтобы повторить.</source>
+        <translation>Другая смена оформления ещё идёт. Нажмите Enter, чтобы повторить.</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="571"/>
+        <source>Нет ресурса: {name} ({field})</source>
+        <translation>Нет ресурса: {name} ({field})</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="576"/>
+        <source>Зависимость: {name}</source>
+        <translation>Зависимость: {name}</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="577"/>
+        <source>Тема требует внимания</source>
+        <translation>Тема требует внимания</translation>
+    </message>
+    <message>
+        <location filename="../quick-switch-native/switch_controller.cpp" line="581"/>
+        <source>Готово</source>
+        <translation>Готово</translation>
+    </message>
+</context>
+<context>
     <name>SavedThemeDetails</name>
     <message>
         <location filename="../qml/pages/SavedThemeDetails.qml" line="43"/>

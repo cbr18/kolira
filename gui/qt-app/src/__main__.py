@@ -15,14 +15,6 @@ from typing import Optional
 # Добавляем src в путь для импортов
 sys.path.insert(0, str(Path(__file__).parent))
 
-# The hotkey needs only the overlay. Dispatch before importing the main GUI.
-if __name__ == "__main__" and "--quick-switch" in sys.argv[1:] and not (
-    {"--help", "-h"} & set(sys.argv[1:])
-):
-    from quick_switch_app import main as quick_switch_main
-
-    sys.exit(quick_switch_main(sys.argv))
-
 from PySide6.QtWidgets import QApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtCore import QDir, QUrl, QCoreApplication, QTimer, QThreadPool, Qt
@@ -274,12 +266,6 @@ def main() -> int:
     # Handle --help / -h early (before QML engine setup)
     if "--help" in sys.argv or "-h" in sys.argv:
         return _show_help()
-
-    # Quick Switch is its own process: no tray, no Inspector, no MainController.
-    if "--quick-switch" in sys.argv[1:]:
-        from quick_switch_app import main as quick_switch_main
-
-        return quick_switch_main(sys.argv)
 
     # Handle --version
     if "--version" in sys.argv:

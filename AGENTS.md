@@ -24,24 +24,16 @@ Rust and synchronizes bundled themes according to the documented preservation ru
 
 ## Architecture decision
 
-**The production stack is «Rust core + Python GUI».**
+**Kolira uses a Rust core, a PySide6/QML main window, and a C++/QML Quick Switch process.**
 
-The experimental branch adds a standalone C++ Quick Switch in
-`gui/qt-app/quick-switch-native/`. It hosts the shared QML and uses the same
-Rust CLI as the Python overlay. Install it explicitly with
-`scripts/install-kolira.sh --only-gui --quick-switch-cpp`. This branch experiment
-covers the overlay.
-
-1. **The main GUI is Python (PySide6 + QML).** The application will not be
-   rewritten in Rust, C++/Qt, nor any other GUI framework. There is no "Rust
-   GUI" plan.
-2. **Core and CLI are 100 % Rust; the GUI has a single core.** `gui/qt-app/src/core/rust_core/`
-   provides the CLI binaries (`kolira`, `theme-menu`,
-   `wallpaper-picker/next/prev` in `src/bin/`); the GUI talks to them through
-   one Python adapter (`core/cli_core.py`, backend name `core`). All profile
-   mutations, `status`, wallpaper logic, settings and the app registry live in
-   Rust. The former second core — the `libkolira_core.so` shared library
-   behind `ctypes` — was removed; do not reintroduce a second core.
+1. **The main GUI is Python (PySide6 + QML).** The C++ Quick Switch in
+   `gui/qt-app/quick-switch-native/` hosts the shared overlay QML and calls the
+   same Rust CLI. Both launchers are part of the standard GUI install.
+2. **Core and CLI are 100 % Rust.** `gui/qt-app/src/core/rust_core/` provides
+   the CLI binaries (`kolira`, `theme-menu`, `wallpaper-picker/next/prev`).
+   The main GUI uses `core/cli_core.py` (backend name `core`). Profile
+   mutations, status, wallpaper logic, settings and the app registry belong
+   to the Rust core. Keep one core across both GUI processes.
 3. **Bash is an exception, not an option.** A bash script may exist only where
    Rust genuinely cannot express the task or would cost roughly 20× the code
    with no measurable benefit — today that is limited to:
@@ -139,7 +131,12 @@ cd gui/qt-app/src/core/rust_core && cargo build --release && cargo test && cargo
 # Python tests (offscreen Qt; the current count is printed by pytest)
 cd gui/qt-app && QT_QPA_PLATFORM=offscreen uv run --project . --extra dev pytest tests -q
 
-# Bash + installer tests (~250 assertions) — from the repo root
+# Native Quick Switch (from the repo root)
+cmake -S gui/qt-app/quick-switch-native -B /tmp/kolira-quick-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/kolira-quick-build
+python3 tests/e2e/quick-switch-native-smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
+
+# Bash + installer tests — from the repo root. GUI installation builds the C++ overlay.
 bash tests/test-scripts.sh
 
 # A friend's whole story on a clean machine (real KWin + plasmashell; slow, needs Docker)
@@ -152,7 +149,7 @@ shellcheck scripts/*.sh tests/test-scripts.sh
 # QML lint
 find gui/qt-app/qml -name '*.qml' -print0 | xargs -0 qmllint
 
-# Translations (QML + Python → merged kolira_ru.qm)
+# Translations (QML + C++ + Python → merged kolira_ru.qm)
 python3 gui/qt-app/tools/update_translations.py
 ```
 

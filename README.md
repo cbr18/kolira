@@ -27,7 +27,11 @@ Kolira uses a Rust core for system operations. The graphical app talks to that s
 
 ## Installation
 
-Kolira targets **KDE Plasma 6 on Linux**. Some features require additional tools or installed applications; see [dependencies](docs/DEPENDENCIES.md).
+Kolira targets **KDE Plasma 6 on Linux**. Building the GUI Quick Switch requires
+CMake, a C++17 compiler and the Qt 6 Core, GUI, QML and Quick development files.
+On Arch Linux, install these build dependencies with
+`sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative`.
+See [dependencies](docs/DEPENDENCIES.md) for other components.
 
 ```bash
 git clone https://github.com/cbr18/Kolira.git
@@ -48,6 +52,11 @@ To update an existing checkout:
 ```bash
 ./scripts/update-kolira.sh
 ```
+
+The update replaces the Quick Switch implementation in place. It keeps the
+existing shortcut entries, preferences and wallpaper library. The installer
+builds the native overlay before replacing any installed files. A missing
+build dependency leaves the existing installation usable. Use the full update when migrating from the Python overlay so the CLI and GUI update together.
 
 **Before uninstalling:** the uninstall script can remove Kolira's saved themes, backups and preferences. Back up `~/.config/kolira/` if you want to keep them. See [uninstallation and recovery](docs/ROLLBACK.md).
 
@@ -122,10 +131,6 @@ kolira-quick-switch                # theme overlay
 kolira-quick-switch --preview      # same interface without applying
 kolira-quick-switch --wallpapers   # wallpaper overlay
 ```
-
-On the experimental C++ branch, `--only-gui --quick-switch-cpp` installs the
-native overlay for both keyboard shortcuts. It requires CMake and Qt 6
-development libraries.
 
 The installer enables Quick Switch and assigns `Meta+K` on first setup when
 the shortcut is free. Change it under **Settings → Quick Switch**. Use

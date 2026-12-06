@@ -2123,7 +2123,7 @@ def test_i18n_pipeline_wired() -> None:
     qm = PROJECT_ROOT / "i18n" / "kolira_ru.qm"
     assert qm.exists() and qm.stat().st_size > 1000
 
-    # Пайплайн обновления: lupdate (QML) и pylupdate6 (Python) пишут в
+    # Пайплайн обновления: lupdate (QML и C++) и pylupdate6 (Python) пишут в
     # РАЗНЫЕ .ts (ни один экстрактор не сохраняет контексты другого),
     # lrelease сливает оба в один .qm.
     import importlib.util
@@ -2135,8 +2135,10 @@ def test_i18n_pipeline_wired() -> None:
     with patch.object(subprocess, "run") as run:
         pipeline.main()
     calls = [call.args[0] for call in run.call_args_list]
-    assert calls[0][1:] == ["qml", "-ts", str(PROJECT_ROOT / "i18n/qml_ru.ts")]
-    assert calls[2][1:] == ["src", "--ts", str(PROJECT_ROOT / "i18n/py_ru.ts")]
+    assert calls[0][1:] == ["qml", "quick-switch-native", "-ts", str(PROJECT_ROOT / "i18n/qml_ru.ts")]
+    assert calls[2][1:] == ["src", "--no-obsolete", "--ts", str(PROJECT_ROOT / "i18n/py_ru.ts")]
+    assert "<name>QuickSwitchController</name>" in ts_qml
+    assert "<name>QuickSwitchController</name>" not in ts_py
     assert calls[-1][1:] == [str(PROJECT_ROOT / "i18n/qml_ru.ts"), str(PROJECT_ROOT / "i18n/py_ru.ts"), "-qm", str(qm)]
     assert all(call.kwargs["check"] for call in run.call_args_list)
 
