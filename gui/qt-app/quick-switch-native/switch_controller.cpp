@@ -38,12 +38,14 @@ QString localUrl(const QString &path)
 
 QuickSwitchController::QuickSwitchController(bool previewOnly, bool wallpaperMode, QObject *parent)
     : QObject(parent)
-    , m_cli(qEnvironmentVariable("KTM_THEME_PROFILE_BIN", executable(u"kolira"_s)))
+    , m_cli(qEnvironmentVariable("KTM_THEME_PROFILE_BIN"))
     , m_previewOnly(previewOnly)
     , m_wallpaperMode(wallpaperMode)
     , m_phase(u"loading"_s)
     , m_scope(u"theme"_s)
 {
+    if (m_cli.isEmpty())
+        m_cli = executable(u"kolira"_s);
     m_progressPoll.setInterval(700);
     connect(&m_progressPoll, &QTimer::timeout, this, &QuickSwitchController::pollOperation);
     m_wallpaperPoll.setInterval(900);
@@ -53,6 +55,17 @@ QuickSwitchController::QuickSwitchController(bool previewOnly, bool wallpaperMod
     connect(&m_slowApply, &QTimer::timeout, this, [this] {
         setStatus(tr("Тема ещё применяется. Esc скроет оверлей."));
     });
+}
+
+QuickSwitchController::~QuickSwitchController()
+{
+    for (auto *process : findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+        process->disconnect(this);
+        if (process->state() != QProcess::NotRunning) {
+            process->kill();
+            process->waitForFinished(100);
+        }
+    }
 }
 
 QVariantMap QuickSwitchController::Reply::json() const
@@ -118,8 +131,28 @@ void QuickSwitchController::initialize()
         emit motionChanged();
         probeMotion();
     });
-    if (m_wallpaperMode)
+    if (!m_wallpaperMode)
+        return;
+    if (m_previewOnly) {
         loadWallpapers();
+        return;
+    }
+    m_wallpaperEntryPending = true;
+    core(u"operation.busy"_s, {}, [this, revision](const Reply &reply) {
+        if (revision != m_modeRevision)
+            return;
+        m_wallpaperEntryPending = false;
+        const auto data = reply.json().value(u"data"_s).toMap();
+        if (reply.success && flag(data, u"busy"_s)) {
+            const auto message = tr("Тема ещё применяется. Откройте переключатель после завершения.");
+            QProcess::startDetached(executable(u"notify-send"_s),
+                                    {u"--app-name=Kolira"_s, u"Kolira"_s, message});
+            qWarning().noquote() << message;
+            emit closed();
+        } else {
+            loadWallpapers();
+        }
+    }, 3000);
 }
 
 QVariantMap QuickSwitchController::current() const
@@ -136,6 +169,11 @@ bool QuickSwitchController::reducedMotion() const
 bool QuickSwitchController::animateApply() const
 {
     return m_settings.value(u"apply_animation"_s, true).toBool() && !reducedMotion();
+}
+
+bool QuickSwitchController::busy() const
+{
+    return m_phase == u"closing" || m_phase == u"applying" || m_phase == u"revealing";
 }
 
 bool QuickSwitchController::canBrowse() const
@@ -270,7 +308,7 @@ QStringList QuickSwitchController::wallpaperTypes() const
 
 void QuickSwitchController::loadWallpapers()
 {
-    if (!m_wallpaperMode || (m_phase != u"loading" && !canBrowse()) || m_feedPending)
+    if (!m_wallpaperMode || (m_phase != u"loading" && !canBrowse()) || m_feedPending || m_wallpaperEntryPending)
         return;
     m_feedPending = true;
     const auto scope = m_scope;
@@ -455,8 +493,18 @@ void QuickSwitchController::confirm()
     if (!canBrowse() || m_previewOnly || name.isEmpty())
         return;
     if (m_wallpaperMode) {
-        if (flag(item, u"provider_available"_s) && !text(item, u"local_path"_s).isEmpty())
-            startApply(text(item, u"id"_s));
+        const auto id = text(item, u"id"_s);
+        if (text(item, u"local_path"_s).isEmpty()) {
+            const auto source = item.value(u"source"_s).toMap();
+            const auto download = item.value(u"download"_s).toMap();
+            if (text(source, u"kind"_s) == u"remote" && text(download, u"status"_s) != u"running")
+                transferWallpaper(u"wallpaper.download"_s, id);
+        } else if (!flag(item, u"provider_available"_s)) {
+            fail(tr("Video wallpapers need the Smart Video Wallpaper Reborn plugin — "
+                    "install it from Kolira → Dependencies."));
+        } else {
+            startApply(id);
+        }
         return;
     }
     setStatus({});
@@ -567,8 +615,9 @@ void QuickSwitchController::requestMode(bool wallpaperMode)
         requestToggle();
         return;
     }
-    if (m_phase == u"closing" || m_phase == u"applying" || m_phase == u"revealing")
+    if (busy())
         return;
+    m_wallpaperEntryPending = false;
     m_wallpaperPoll.stop();
     m_wallpaperMode = wallpaperMode;
     m_scope = u"theme"_s;

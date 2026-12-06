@@ -25,11 +25,13 @@ class QuickSwitchController : public QObject
     Q_PROPERTY(QStringList wallpaperTypes READ wallpaperTypes NOTIFY wallpaperTypesChanged)
     Q_PROPERTY(QVariantMap wallpaperPosters MEMBER m_posters NOTIFY wallpaperPostersChanged)
     Q_PROPERTY(QVariantMap themeThumbnails MEMBER m_thumbnails NOTIFY themeThumbnailsChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY phaseChanged)
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY motionChanged)
     Q_PROPERTY(bool animateApply READ animateApply NOTIFY motionChanged)
 
 public:
     QuickSwitchController(bool previewOnly, bool wallpaperMode, QObject *parent = nullptr);
+    ~QuickSwitchController() override;
     void initialize();
     void requestMode(bool wallpaperMode);
     void requestToggle();
@@ -81,6 +83,7 @@ private:
     QStringList wallpaperTypes() const;
     bool reducedMotion() const;
     bool animateApply() const;
+    bool busy() const;
     bool canBrowse() const;
     bool applyingTheme() const;
     void setPhase(const QString &phase);
@@ -117,6 +120,7 @@ private:
     bool m_animated = false;
     bool m_progressPending = false;
     bool m_feedPending = false;
+    bool m_wallpaperEntryPending = false;
     bool m_thumbnailPending = false;
     bool m_transferPending = false;
     unsigned m_modeRevision = 0;

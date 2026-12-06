@@ -330,7 +330,11 @@ KOLIRA_QUICK_SWITCH_BACKEND=python kolira-quick-switch --preview
 
 The native host loads the same `HostSurface.qml` and calls the Rust CLI for
 theme cards, status, preparation checks, application and wallpaper actions.
-Both shortcut entries use the installed backend. Setting
+Both shortcut entries use the installed backend. The wallpaper shortcut checks
+the appearance lock asynchronously and shows a desktop notification if another
+operation owns it. The wallpaper feed only offers local media with an available
+provider. It updates posters and download progress while keeping the selection.
+Setting
 `KOLIRA_QUICK_SWITCH_BACKEND=python` selects the Python overlay for that launch.
 The standard GUI-only installer selects Python again.
 
@@ -341,6 +345,13 @@ cmake -S gui/qt-app/quick-switch-native -B /tmp/kolira-quick-build -DCMAKE_BUILD
 cmake --build /tmp/kolira-quick-build
 python3 gui/qt-app/quick-switch-native/test_smoke.py /tmp/kolira-quick-build/kolira-quick-switch-native
 ```
+
+The Wayland integration test runs `tests/e2e/quick-switch-native.py BINARY CLI`
+as `friend` in the Plasma e2e container under `dbus-run-session`. Provide an
+accessible DRM render node for virtual KWin. For video coverage, mount the
+installed Smart Video Wallpaper Reborn package and its Qt QML module. Pass
+`--skip-video` for an image-only environment. The test exercises both
+KGlobalAccel actions and verifies the live wallpaper provider and path.
 
 `kolira-quick-switch` → `kolira-manager.sh --quick-switch` → `python -m src
 --quick-switch` → `src/quick_switch_app.py`. It builds its own
