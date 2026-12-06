@@ -1,6 +1,6 @@
 [project]
 name = "kolira"
-version = "0.9.8"
+version = "0.9.9"
 description = "KDE Plasma Theme Profile Manager - Qt/QML UI"
 readme = "README.md"
 requires-python = ">=3.11"
