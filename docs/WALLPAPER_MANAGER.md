@@ -221,11 +221,11 @@ available through their original hosts.
 | `dracula` | Lone Tree Twilight |
 | `everforest` | Four dark forest stills and the Forest Steps link |
 | `frutiger-aero-light` | Majestic Hilltop Tree |
-| `glass` | Saturn eclipse mosaic and the Twilight Gaze link |
+| `glass` | Saturn eclipse mosaic |
 | `material-you` | A blue gradient and a sunset photo |
 | `minecraft-overworld-dark` | — |
 | `Paper` | Three watercolours and Sakura Ink |
-| `sakura-dream` | Pink cherry blossom in Bemmel, Pastel Train Goodbye, Kawaii Geisha Girl, and links for Pastel Waves and Cherry Blossom Umbrella |
+| `sakura-dream` | Pink cherry blossom in Bemmel, Pastel Train Goodbye, Kawaii Geisha Girl, and the Pastel Waves link |
 
 Several illustrations ship under CC0. [StockCake license](https://stockcake.com/info/license)
 

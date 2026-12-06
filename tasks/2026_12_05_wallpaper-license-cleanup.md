@@ -7,7 +7,7 @@
 | Тема и файл | Что известно | Что сделать |
 |---|---|---|
 | `asuka-eva2/wallpaper/asuka-eva2-wall.png` | В манифесте `redistributable: false`. В документации указано, что распространение не разрешено. Публичный экспорт исключает файл, но он лежит в дереве репозитория. [Wallhaven](https://wallhaven.cc/w/lyg3ol) | Заменить комплектный дефолт на изображение с подтверждённой лицензией. Проверить репозиторий и установочный комплект, а затем отдельно решить судьбу старых публичных версий. |
-| `everforest/wallpaper/les_derevia_mrachnyj_125841_2560x1440.jpg` | В манифесте `redistributable: false`. Источник и лицензия отсутствуют. Публичный экспорт исключает файл. [Запись о добавлении](2026_12_01_everforest-wallpaper.md) | Найти разрешение автора или заменить дефолт тёмным низкоконтрастным лесным изображением с подтверждённым разрешением на публикацию. |
+| `everforest/wallpaper/les_derevia_mrachnyj_125841_2560x1440.jpg` | Файл побайтово совпадает с загрузкой WallpapersCraft. На странице указана CC0 и есть ссылка на профиль coombesy. [Карточка обоев](https://wallpaperscraft.ru/wallpaper/les_derevia_mrachnyj_125841) | Дефолт оставлен по решению владельца. Манифест пока хранит прежнюю отметку `redistributable: false`. |
 
 ## Записи, которые скачиваются с исходных сайтов
 
@@ -19,15 +19,18 @@
 | Тема | Запись | Источник |
 |---|---|---|
 | Everforest | Forest Steps (`everforest-forest-steps`) | [cool-wallpapers](https://github.com/atraxsrc/cool-wallpapers/blob/main/everforest/forest-stairs-2560x1440.jpg) |
-| Glass | Twilight Gaze (`glass-twilight-gaze`) | [Backiee](https://backiee.com/wallpaper/twilight-gaze-over-the-cityscape/169523) |
 | Sakura Dream | Pastel Waves (`sakura-dream-pastel-waves`) | [Material Sakura](https://github.com/jalexsan/wallpapers/blob/master/Material_Sakura/04.Material_Sakura.jpg) |
-| Sakura Dream | Cherry Blossom Umbrella (`sakura-dream-cherry-blossom-umbrella`) | [Backiee](https://backiee.com/wallpaper/cherry-blossom-serenity-with-anime-schoolgirl/230152) |
+
+Twilight Gaze и Cherry Blossom Umbrella убраны из комплектных коллекций,
+локальных пакетов и библиотеки. Чистый импорт Glass и Sakura Dream проверен,
+оба дефолта сохранились.
+[Правила Backiee](https://backiee.com/faq)
 
 ## Локальные файлы без подтверждённой лицензии
 
 Следующие файлы входят в личные локальные пакеты. Для включения в комплект
 репозитория нужно подтвердить источник и право распространять копию.
-Четыре ранее описанные внешние записи по-прежнему представлены ссылками.
+Forest Steps и Pastel Waves по-прежнему представлены ссылками.
 
 | Тема | Файлы |
 |---|---|

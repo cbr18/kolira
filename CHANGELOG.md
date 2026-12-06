@@ -4,6 +4,7 @@
 
 ## 0.9.9 — 2026-12-06
 
+- Из коллекций Glass и Sakura Dream убраны Twilight Gaze и Cherry Blossom Umbrella.
 - При смене стиля Qt Kolira отправляет сигнал `StyleChanged`. Уже запущенные
   диалоги KDE могут перечитать стиль вместе с новой палитрой.
 - Бинарный архив устанавливает готовые CLI и Quick Switch, а темы

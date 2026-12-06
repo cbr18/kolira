@@ -292,23 +292,6 @@
           "redistributable": true,
           "preview_redistributable": false
         }
-      },
-      {
-        "id": "glass-twilight-gaze",
-        "title": "Twilight Gaze",
-        "type": "image",
-        "source": {
-          "kind": "remote",
-          "url": "https://backiee.com/static/wallpapers/3840x2160/269523.jpg",
-          "size": 815895,
-          "sha256": "60bb7c8e58786e8c1d6ff4dce303bf530d89ac63ee34a4eaa30a05c1d420503b"
-        },
-        "metadata": {
-          "original_url": "https://backiee.com/wallpaper/twilight-gaze-over-the-cityscape/169523",
-          "width": 3840,
-          "height": 2160,
-          "redistributable": false
-        }
       }
     ]
   }

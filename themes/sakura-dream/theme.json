@@ -300,23 +300,6 @@
         }
       },
       {
-        "id": "sakura-dream-cherry-blossom-umbrella",
-        "title": "Cherry Blossom Umbrella",
-        "type": "image",
-        "source": {
-          "kind": "remote",
-          "url": "https://backiee.com/static/wallpapers/3840x2160/330152.jpg",
-          "size": 1394517,
-          "sha256": "e86291e304443f07a36f21ffedc5e393d1e6c0cd9097d45beaf1145cf16c35b9"
-        },
-        "metadata": {
-          "original_url": "https://backiee.com/wallpaper/cherry-blossom-serenity-with-anime-schoolgirl/230152",
-          "width": 3840,
-          "height": 2160,
-          "redistributable": false
-        }
-      },
-      {
         "id": "local-kawaii-geisha-girl-a6957b13142a",
         "title": "Kawaii Geisha Girl",
         "type": "image",
