@@ -27,6 +27,9 @@ Kolira uses a Rust core for system operations. The graphical app talks to that s
 
 ## Installation
 
+The binary archive installs with `./install.sh` and uses the bundled Rust and
+Quick Switch binaries. See [binary installation](docs/BINARY_RELEASE.md).
+
 Kolira targets **KDE Plasma 6 on Linux**. Building the GUI Quick Switch requires
 CMake, a C++17 compiler and the Qt 6 Core, GUI, QML and Quick development files.
 On Arch Linux, install these build dependencies with

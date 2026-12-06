@@ -26,6 +26,7 @@ GUI_BACKUP_DIR="$BACKUP_ROOT/deploy-kolira-$(date +%Y%m%d-%H%M%S)"
 MODE="all" # all | cli | gui
 VENV_MODE="auto" # auto | yes | no
 RESTART="no"     # yes: restart a running kolira after install
+PREBUILT="no"
 THEMES="yes"     # no: do not add the bundled themes (themes/)
 ORIGINAL="yes"   # no: do not save the current look on the first install
 WITH_DEPS="no"   # yes: install the bundled themes' dependencies after install
@@ -43,6 +44,7 @@ Options:
   --only-cli    Install only the Rust CLI, skip the Qt/QML application
   --only-gui    Install only the kolira GUI (the CLI must already
                 be up to date for the app to work)
+  --prebuilt    Install binaries from the release kit's bin/ directory
   --with-venv   Always build a venv inside the installed app
   --no-venv     Never build a venv — use the system PySide6
   --restart     Restart a running kolira so it picks up the new
@@ -87,6 +89,9 @@ while [ $# -gt 0 ]; do
     --quick-switch-cpp)
       # Accepted for callers upgrading from the experimental installer.
       ;;
+    --prebuilt)
+      PREBUILT="yes"
+      ;;
     --with-venv)
       VENV_MODE="yes"
       ;;
@@ -117,12 +122,12 @@ done
 # Fail early with a clear message when a build prerequisite is missing, and warn
 # about runtime tools that are optional but needed for the full experience.
 check_prerequisites() {
-  if [ "$MODE" != "cli" ] && ! command -v cmake >/dev/null 2>&1; then
+  if [ "$PREBUILT" = "no" ] && [ "$MODE" != "cli" ] && ! command -v cmake >/dev/null 2>&1; then
     warn "Для сборки Quick Switch нужны CMake, компилятор C++17 и библиотеки Qt 6 для разработки."
     warn "Arch Linux: sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative"
     exit 1
   fi
-  if [ "$MODE" != "gui" ] && ! command -v cargo >/dev/null 2>&1; then
+  if [ "$PREBUILT" = "no" ] && [ "$MODE" != "gui" ] && ! command -v cargo >/dev/null 2>&1; then
     warn "cargo (Rust) не найден — нужен для сборки CLI (kolira и др.)."
     warn "Установите: sudo pacman -S --needed rust  (или поставьте rustup)."
     exit 1
@@ -205,23 +210,24 @@ handle_running_gui() {
   fi
 }
 
-install_cli() {
-  say "Installing kolira CLI (Rust)"
-  mkdir -p "$BINDIR" "$CLI_BACKUP_DIR/bin"
-
-  if ! command -v cargo >/dev/null 2>&1; then
-    say "Error: cargo not found — cannot build the Rust CLI (kolira etc.)." >&2
-    exit 1
-  fi
-
-  say "Building the Rust CLI (cargo build --release)"
-  ( cd "$RUST_DIR" && cargo build --release --bins )
-  for script in "${CLI_SCRIPTS[@]}"; do
-    if [ ! -x "$RELEASE_DIR/$script" ]; then
-      say "Missing built binary: $RELEASE_DIR/$script" >&2
+check_cli_binaries() {
+  local program
+  for program in "${CLI_SCRIPTS[@]}"; do
+    if [ ! -x "$RELEASE_DIR/$program" ]; then
+      warn "Missing binary: $RELEASE_DIR/$program"
       exit 1
     fi
   done
+}
+
+install_cli() {
+  say "Installing kolira CLI (Rust)"
+  if [ "$PREBUILT" = "no" ]; then
+    say "Building the Rust CLI (cargo build --release)"
+    ( cd "$RUST_DIR" && cargo build --release --bins )
+    check_cli_binaries
+  fi
+  mkdir -p "$BINDIR" "$CLI_BACKUP_DIR/bin"
 
   say "Backing up existing binaries..."
   for script in "${CLI_SCRIPTS[@]}"; do
@@ -289,6 +295,7 @@ prepare_quick_switch() {
     warn "Arch Linux: sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative"
     exit 1
   fi
+  quick_switch_binary="$quick_switch_build/kolira-quick-switch-native"
 }
 
 install_gui() {
@@ -355,7 +362,7 @@ install_gui() {
   local native_dir="$APPDIR/quick-switch-native" staged_native
   mkdir -p "$native_dir"
   staged_native="$(mktemp "$native_dir/.kolira-quick-switch-native.XXXXXX")"
-  install -m 755 "$quick_switch_build/kolira-quick-switch-native" "$staged_native"
+  install -m 755 "$quick_switch_binary" "$staged_native"
   mv -f -- "$staged_native" "$native_dir/kolira-quick-switch-native"
   install -m 644 "$KIT_DIR/mcp/kolira_profile_mcp.py" "$APPDIR/kolira_profile_mcp.py"
   printf '%s\n' "installed by $KIT_DIR/scripts/install-kolira.sh" > "$APPDIR/$MARKER"
@@ -524,7 +531,27 @@ for r in d:
   fi
 }
 
-if [ "$MODE" != "cli" ]; then
+if [ "$PREBUILT" = "yes" ]; then
+  RELEASE_DIR="$KIT_DIR/bin"
+  if [ "$MODE" != "gui" ]; then
+    check_cli_binaries
+    if ! "$RELEASE_DIR/kolira" --version >/dev/null; then
+      warn "The packaged Kolira CLI cannot run on this system."
+      exit 1
+    fi
+  fi
+  if [ "$MODE" != "cli" ]; then
+    quick_switch_binary="$RELEASE_DIR/kolira-quick-switch-native"
+    if [ ! -x "$quick_switch_binary" ]; then
+      warn "Missing binary: $quick_switch_binary"
+      exit 1
+    fi
+    if ! QT_QPA_PLATFORM=offscreen "$quick_switch_binary" --help >/dev/null; then
+      warn "The packaged Quick Switch cannot start. Check the installed Qt 6 runtime."
+      exit 1
+    fi
+  fi
+elif [ "$MODE" != "cli" ]; then
   prepare_quick_switch
 fi
 

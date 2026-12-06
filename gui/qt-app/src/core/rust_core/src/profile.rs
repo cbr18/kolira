@@ -1119,10 +1119,10 @@ fn reapply_color_scheme(source: &Path) {
     // palette (paper's olive after switching to glass). Broadcast the palette
     // change ourselves — KGlobalSettings::PaletteChanged (0), the signal
     // plasma-apply-colorscheme emits when it does apply.
-    notify_palette_changed();
+    notify_kglobal_settings(0); // PaletteChanged
 }
 
-fn notify_palette_changed() {
+fn notify_kglobal_settings(change: i32) {
     run_external(
         "dbus-send",
         &[
@@ -1130,7 +1130,7 @@ fn notify_palette_changed() {
             "--type=signal",
             "/KGlobalSettings",
             "org.kde.KGlobalSettings.notifyChange",
-            "int32:0",
+            &format!("int32:{change}"),
             "int32:0",
         ],
     );
@@ -1158,9 +1158,16 @@ fn reapply_widget_style(source: &Path) {
         ],
     );
 
-    if widget_style != "kvantum" {
-        return;
+    if widget_style == "kvantum" {
+        reapply_kvantum_theme(source);
     }
+    // Widgets in long-lived clients such as the KDE portal keep their style
+    // after PaletteChanged. Ask Plasma integration to reload it after the
+    // effective style and the Kvantum theme have both been set.
+    notify_kglobal_settings(2); // StyleChanged
+}
+
+fn reapply_kvantum_theme(source: &Path) {
     let Some(theme) = ini_group_key(
         &source.join(".config/Kvantum/kvantum.kvconfig"),
         "General",
@@ -2883,7 +2890,7 @@ pub(crate) fn refresh_live_after_rollback(roots: &[PathBuf]) {
         roots.iter().any(|root| path.starts_with(root))
     };
     if covers(".config/kdeglobals") {
-        notify_palette_changed();
+        notify_kglobal_settings(0); // PaletteChanged
     }
     if covers(".config/kwinrc") || covers(".config/kcminputrc") {
         run_external("qdbus6", &["org.kde.KWin", "/KWin", "reconfigure"]);

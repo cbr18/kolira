@@ -1320,13 +1320,18 @@ EOF
 
   MOCK_BIN_STYLE="$TMP_ROOT/mock-bin-style"
   mkdir -p "$MOCK_BIN_STYLE"
-  for cmd in systemctl qdbus6 kbuildsycoca6 plasma-apply-wallpaperimage dbus-send; do
+  for cmd in systemctl qdbus6 kbuildsycoca6 plasma-apply-wallpaperimage; do
     cat > "$MOCK_BIN_STYLE/$cmd" <<'MOCK'
 #!/usr/bin/env bash
 exit 0
 MOCK
     chmod +x "$MOCK_BIN_STYLE/$cmd"
   done
+  cat > "$MOCK_BIN_STYLE/dbus-send" <<'MOCK'
+#!/usr/bin/env bash
+echo "dbus-send $*" >> "$STYLE_CALLS"
+MOCK
+  chmod +x "$MOCK_BIN_STYLE/dbus-send"
   cat > "$MOCK_BIN_STYLE/plasma-apply-colorscheme" <<'MOCK'
 #!/usr/bin/env bash
 echo "plasma-apply-colorscheme $*" >> "$STYLE_CALLS"
@@ -1341,12 +1346,35 @@ MOCK
 
   HOME="$STYLE_HOME" PATH="$MOCK_BIN_STYLE:$PATH" \
     "$CLI_DIR/kolira" save qt-style-test >/dev/null 2>&1
+  HOME="$STYLE_HOME" kwriteconfig6 --file kdeglobals --group KDE --key widgetStyle Breeze
+  HOME="$STYLE_HOME" PATH="$MOCK_BIN_STYLE:$PATH" \
+    "$CLI_DIR/kolira" save qt-breeze-test >/dev/null 2>&1
   if HOME="$STYLE_HOME" PATH="$MOCK_BIN_STYLE:$PATH" \
     "$CLI_DIR/kolira" apply qt-style-test >/dev/null 2>&1 \
     && grep -q '^kvantummanager --set Sandstone$' "$STYLE_CALLS"; then
     ok "apply re-applies the Kvantum Qt widget theme"
   else
     fail "apply did not re-apply the Kvantum Qt widget theme"
+  fi
+  STYLE_SIGNAL='^dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0$'
+  if awk -v signal="$STYLE_SIGNAL" '
+    /^kvantummanager --set Sandstone$/ { applied = NR }
+    $0 ~ signal { notified = NR; count++ }
+    END { exit !(count == 1 && applied && notified > applied) }
+  ' "$STYLE_CALLS"; then
+    ok "apply sends StyleChanged after setting the Kvantum theme"
+  else
+    fail "apply must send one StyleChanged signal after setting Kvantum"
+  fi
+
+  : > "$STYLE_CALLS"
+  if HOME="$STYLE_HOME" PATH="$MOCK_BIN_STYLE:$PATH" \
+    "$CLI_DIR/kolira" apply qt-breeze-test >/dev/null 2>&1 \
+    && [ "$(HOME="$STYLE_HOME" kreadconfig6 --file kdeglobals --group KDE --key widgetStyle)" = "Breeze" ] \
+    && grep -q "$STYLE_SIGNAL" "$STYLE_CALLS"; then
+    ok "switching from Kvantum to Breeze also sends StyleChanged"
+  else
+    fail "switching to Breeze must set the style and send StyleChanged"
   fi
 fi
 
