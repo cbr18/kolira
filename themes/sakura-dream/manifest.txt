@@ -15,7 +15,7 @@ timestamp=2026-11-20T00:00:00+10:00
 .config/gtk-4.0/gtk.css
 .config/gtk-4.0/colors.css
 .config/Trolltech.conf
-.local/share/icons/Mignon-pastel-light
+.local/share/icons/Kolira-Sakura
 .config/Kvantum/kvantum.kvconfig
 .config/Kvantum/SakuraOrchis/SakuraOrchis.kvconfig
 .config/Kvantum/SakuraOrchis/SakuraOrchis.svg
@@ -35,6 +35,7 @@ timestamp=2026-11-20T00:00:00+10:00
 .local/share/color-schemes/KoliraSakura.colors
 .config/kolira/palette.json
 .local/share/plasma/look-and-feel/sakura
+.config/gtk-4.0/kolira.css
 .config/nvim/kolira-palette.json
 .zen/kolira.default/user.js
 .mozilla/firefox/kolira.default/user.js

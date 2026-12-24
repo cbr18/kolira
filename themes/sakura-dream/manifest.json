@@ -41,7 +41,8 @@
       "paths": [
         ".config/gtk-4.0/settings.ini",
         ".config/gtk-4.0/gtk.css",
-        ".config/gtk-4.0/colors.css"
+        ".config/gtk-4.0/colors.css",
+        ".config/gtk-4.0/kolira.css"
       ]
     },
     {
@@ -53,7 +54,7 @@
     {
       "id": "icons",
       "paths": [
-        ".local/share/icons/Mignon-pastel-light"
+        ".local/share/icons/Kolira-Sakura"
       ]
     },
     {

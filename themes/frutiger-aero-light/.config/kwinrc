@@ -7,9 +7,9 @@ BlurNonMatching=true
 BlurStrength=5
 Brightness=95
 Contrast=80
-CornerRadius=10
+CornerRadius=15
 NoiseStrength=1
-RefractionCornerRadius=10
+RefractionCornerRadius=15
 RefractionEdgeSize=15
 RefractionMode=1
 RefractionNormalPow=10
@@ -26,9 +26,9 @@ BorderActivateAll=5
 
 [Effect-wobblywindows]
 AdvancedMode=true
-Drag=86
+Drag=55
 MoveFactor=8
-Stiffness=38
+Stiffness=16
 WobblynessLevel=3
 
 [Plugins]
@@ -59,7 +59,7 @@ theme=__aurorae__svg__Se7enAeroLight
 [Round-Corners]
 DisableRoundFullScreen=true
 DisableRoundMaximize=true
-InactiveCornerRadius=10
+InactiveCornerRadius=15
 InactiveOuterOutlineThickness=0
 InactiveOutlineThickness=0
 InactiveSecondOutlineThickness=0
@@ -68,5 +68,5 @@ OuterOutlineThickness=0
 OutlineThickness=0
 SecondOutlineThickness=0
 ShadowSize=45
-Size=10
+Size=15
 UseNativeDecorationShadows=false

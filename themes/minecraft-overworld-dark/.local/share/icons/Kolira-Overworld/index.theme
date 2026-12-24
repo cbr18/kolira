@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Kolira Overworld
+Comment=Original pixel icons with Breeze fallback
+Inherits=breeze,hicolor
+Directories=scalable
+Example=folder-documents
+
+[scalable]
+Size=48
+MinSize=16
+MaxSize=256
+Type=Scalable

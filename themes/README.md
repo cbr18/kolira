@@ -163,7 +163,7 @@ controls, oak toolbar details and a voxel night landscape. Better Blur DX is
 enabled; standard KWin blur and animation switches are off. Panel layouts and fastfetch are preserved.
 
 Included MIT assets: original `MinecraftOverworld` Kvantum SVG/config, KDE
-colour scheme, 16 pixel SVG icons (with `breeze,hicolor` fallback), Look & Feel
+colour scheme, 22 pixel-art SVG icons in `Kolira-Overworld` (with `breeze,hicolor` fallback), Look & Feel
 defaults, Zed family, btop/Konsole palettes and an AI-generated night wallpaper.
 Provenance: `minecraft-overworld-dark/LICENSE`, included in exports.
 
@@ -184,7 +184,7 @@ windows, translucent surfaces and a matching application palette.
 |---|---|
 | KoliraSakura KDE and Konsole colour schemes, Sakura Dream Look & Feel, generated app palettes | MIT, Kolira |
 | SakuraOrchis Kvantum style | GPL-3.0-or-later, Sakura Dream recolour of [Orchis KDE](https://github.com/vinceliuice/Orchis-kde) |
-| Mignon pastel light pink icons | GPL-3.0-only, Sakura Dream adaptation of [Mignon by Igor Moraes and contributors](https://github.com/igorfmoraes/Mignon-icon-theme) |
+| `Kolira-Sakura` pastel pink icons | GPL-3.0-only, Sakura Dream adaptation of [Mignon by Igor Moraes and contributors](https://github.com/igorfmoraes/Mignon-icon-theme) |
 | `sakura-dream-wall-1.png` | Original 3840 × 2160 wallpaper. The Kolira maintainer confirmed redistribution permission on 2026-11-24. [Source](https://wallhaven.cc/w/o3x3qm). |
 
 The theme uses Klassy, Better Blur DX, Oh My Posh and `Fluent-pink-Light` when
@@ -197,9 +197,9 @@ The other original images are listed for reference.
 Black-red Asuka / Evangelion Unit-02 theme based on `dracula`: near-black surfaces
 with an Eva-red accent (`#E2231A`), recoloured Kvantum and M PLUS 1 + JetBrains Mono
 fonts. The theme uses opaque Breeze Dark panels and Kvantum surfaces, Klassy
-title bars at 100% opacity with radius 10, solid Wofi backgrounds, and opaque
+title bars at 100% opacity with radius 15, solid Wofi backgrounds, and opaque
 Kitty, Alacritty, Ghostty and Konsole backgrounds. Better Blur DX is enabled
-for surfaces that support blur, with strength 11 and radius 10. GTK 3 and GTK 4
+for surfaces that support blur, with strength 11 and radius 15. GTK 3 and GTK 4
 both use M PLUS 1.
 Application palettes (terminals, Zed,
 Konsole, btop, browsers, editors, launchers) are generated from the package palette;

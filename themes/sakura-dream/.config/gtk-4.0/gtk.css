@@ -1,10 +1,11 @@
 /* Sakura Dream GTK4 overrides — gentle pastel pink accents */
-* {
-    -GtkWidget-window-decoration: none;
-}
-
 /* libadwaita apps ignore gtk-theme-name; tint their app window to match Sakura Dream. */
 window.background {
     background-color: #FFF0F6;
     color: #493040;
 }
+/* Kolira corner scale: 15px windows, 8px controls. */
+.background.csd { border-radius: 15px; }
+.background.csd headerbar { border-radius: 15px 15px 0 0; }
+button, entry { border-radius: 8px; }
+@import 'kolira.css';

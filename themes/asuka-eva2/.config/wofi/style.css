@@ -6,7 +6,7 @@ window {
 
     background-color: #0a0a0a;
     border: 1px solid #292929;
-    border-radius: 10px;
+    border-radius: 15px;
 
     font-family: "M PLUS 1";
     font-size: 12pt;
@@ -30,7 +30,7 @@ window {
     color: #ebebf0;
 
     border: 1px solid #252525;
-    border-radius: 10px;
+    border-radius: 8px;
 
     outline: none;
     box-shadow: none;
@@ -63,7 +63,7 @@ window {
     background-color: transparent;
 
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: 8px;
 }
 
 /* Selected entry — opaque dark gray */

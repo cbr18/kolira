@@ -60,7 +60,8 @@
     "zed_light": "Kolira asuka-eva2",
     "zed_mode": "dark",
     "zen_sites_scheme": "0",
-    "zen_window_scheme": "0"
+    "zen_window_scheme": "0",
+    "klassy_radius": 15
   },
   "palette": {
     "name": "Asuka Eva2",

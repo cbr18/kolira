@@ -34,7 +34,7 @@
     "gtk_font": "Monocraft 10",
     "gtk_theme": "Breeze",
     "header_bg": "29,29,29",
-    "icon_theme": "minecraft-overworld-dark",
+    "icon_theme": "Kolira-Overworld",
     "kitty_blur": 30,
     "kitty_opacity": 0.5,
     "klassy_active_opacity": 50,
@@ -123,8 +123,8 @@
     },
     {
       "kind": "icons",
-      "name": "minecraft-overworld-dark",
-      "path": ".local/share/icons/minecraft-overworld-dark",
+      "name": "Kolira-Overworld",
+      "path": ".local/share/icons/Kolira-Overworld",
       "origin": "generated",
       "redistributable": true,
       "license": "MIT"

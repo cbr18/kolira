@@ -5,7 +5,7 @@ ColorScheme=Minecraft Overworld Dark
 widgetStyle=kvantum
 
 [kdeglobals][Icons]
-Theme=minecraft-overworld-dark
+Theme=Kolira-Overworld
 
 [kwinrc][org.kde.kdecoration2]
 library=org.kde.klassy

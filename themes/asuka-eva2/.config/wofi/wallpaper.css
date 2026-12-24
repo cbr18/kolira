@@ -1,7 +1,7 @@
 window {
     background-color: #0a0a0a;
     border: 1px solid #292929;
-    border-radius: 10px;
+    border-radius: 15px;
 }
 
 #outer-box {
@@ -16,7 +16,7 @@ window {
     color: #ebebf0;
 
     border: 1px solid #262626;
-    border-radius: 10px;
+    border-radius: 8px;
 
     box-shadow: none;
 }
@@ -41,7 +41,7 @@ window {
     background-image: none;
 
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: 8px;
     outline: none;
     box-shadow: none;
 }
@@ -52,7 +52,7 @@ window {
     background-image: none;
 
     border: 1px solid #4b4b4b;
-    border-radius: 10px;
+    border-radius: 8px;
     outline: none;
     box-shadow: none;
 }
@@ -67,7 +67,7 @@ window {
 #img {
     margin: 0;
     background-color: transparent;
-    border-radius: 10px;
+    border-radius: 8px;
 }
 
 #text {

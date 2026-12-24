@@ -9,7 +9,7 @@ menuFont=Monocraft,10,-1,5,50,0,0,0,0,0
 
 accentColorFromWallpaper=false
 [Icons]
-Theme=minecraft-overworld-dark
+Theme=Kolira-Overworld
 
 [KDE]
 LookAndFeelPackage=minecraft-overworld-dark
@@ -68,7 +68,7 @@ ForegroundInactive=63,86,43
 ForegroundActive=37,37,37
 ForegroundLink=37,37,37
 ForegroundVisited=37,37,37
-ForegroundNegative=240,111,101
+ForegroundNegative=37,37,37
 ForegroundNeutral=231,199,125
 ForegroundPositive=112,178,55
 DecorationFocus=112,178,55

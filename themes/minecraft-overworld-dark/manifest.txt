@@ -2,6 +2,7 @@ Kvantum MinecraftOverworld, Klassy square corners; Glass-style Better Blur DX an
 Minecraft Overworld Dark
 Monocraft is an external font dependency. Fastfetch and panel layouts are preserved.
 Original voxel night wallpaper, pixel icons, stone-grey surfaces and grass-green accents.
+.config/gtk-4.0/kolira.css
 .config/nvim/kolira-palette.json
 .zen/kolira.default/user.js
 .mozilla/firefox/kolira.default/user.js

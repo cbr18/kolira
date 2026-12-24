@@ -31,7 +31,7 @@ takes the family from the theme and keeps the live size.
 | File | Stored and applied | Left alone |
 |---|---|---|
 | `kdeglobals` | `[Colors:*]`, `[ColorEffects:*]`, `[WM]`, `[Icons]`, `[General]` font families including the active window title font (`activeFont`, live sizes kept), ColorScheme/Accent*, `KDE` LookAndFeelPackage/widgetStyle/contrast/AnimationDurationFactor | `[KScreen]` scaling, `TerminalApplication`, `[KFileDialog Settings]`, `[PreviewSettings]`, other `[KDE]` behaviour |
-| `kwinrc` | `[Effect-*]`, `[Round-Corners]` (Rounded Corners effect), `[org.kde.kdecoration2]`, effect switches in `[Plugins]`. Better Blur DX in the bundled themes blurs everything except `WindowClasses=plasmashell\\nswaync\\norg.telegram.desktop\\nTelegramDesktop\\nkotatogramdesktop\\nKotatogramDesktop`: forced blur covers the whole surface, so panels and notifications, whose surfaces have transparent margins, use the exact area they request instead of getting a halo; Telegram and Kotatogram are excluded (their app_id and X11 `StartupWMClass`). The corner radius is one value per theme (see below). The settings of an effect the theme keeps off are left out (`<id>Enabled=false`, or no key for `translucency`/`blurplus`, which are off by default) | `[Desktops]`, `[Tiling]`, `[Windows]`, `[Wayland]`, KWin *scripts* in `[Plugins]` (krohnkite, snapping…); the live settings of an effect the theme keeps off |
+| `kwinrc` | `[Effect-*]`, `[Round-Corners]` (Rounded Corners effect), `[org.kde.kdecoration2]`, effect switches in `[Plugins]`. Better Blur DX in the bundled themes blurs everything except `WindowClasses=plasmashell\\nswaync\\norg.telegram.desktop\\nTelegramDesktop\\nkotatogramdesktop\\nKotatogramDesktop`: forced blur covers the whole surface, so panels and notifications, whose surfaces have transparent margins, use the exact area they request instead of getting a halo; Telegram and Kotatogram are excluded (their app_id and X11 `StartupWMClass`). The test checks the required classes individually and accepts additional classes in any order. The corner radius is one value per theme (see below). The settings of an effect the theme keeps off are left out (`<id>Enabled=false`, or no key for `translucency`/`blurplus`, which are off by default) | `[Desktops]`, `[Tiling]`, `[Windows]`, `[Wayland]`, KWin *scripts* in `[Plugins]` (krohnkite, snapping…); the live settings of an effect the theme keeps off |
 | `kwinrulesrc` | rules with a look property, reduced to their match keys (`Description`, `wmclass*`, `title*`, `types`, …) and look properties (`opacityactive/inactive`, `noborder`, `decocolor`, `decorationpolicy` + their `…rule`); merged by id — a live rule with the same id keeps its behaviour keys. The rule list is written in the live file's format (KWin 6: `Order=`, older: `count`/`rules`) | the user's other rules; position, size, desktops, shortcuts and other behaviour properties |
 | `plasmarc` | `[Theme]` | `[Wallpapers]` list |
 | `plasmashellrc` | per panel `[PlasmaViews][Panel N]` `floating`, `panelOpacity`; a live panel takes the theme panel with the same id, else the one on the same screen edge, else the first | thickness, lengths, alignment, offsets, auto-hide (`panelVisibility`), `[Updates]` |
@@ -42,7 +42,7 @@ takes the family from the theme and keeps the live size.
 | VS Code / Cursor `settings.json` | `workbench.colorTheme`/`iconTheme`/`productIconTheme`/`colorCustomizations`, `editor.tokenColorCustomizations`, editor/terminal font family, weight, ligatures, line highlight, APC / Animations / Custom UI Style keys | font sizes, line height, everything else (SSH hosts, AI, wrapping, …) |
 | Zed `settings.json` | `theme`, `icon_theme`, `ui_font_family/features/weight`, `buffer_font_family/features/weight`, `theme_overrides` | font sizes, agent/models, panels, keymap, sessions, … |
 | kitty | `kitty/kolira.conf` (font faces, colours, cursor, opacity/blur, padding, borders, tab bar) | `kitty.conf` — keeps `font_size`/`modify_font` and gains `include kolira.conf` (last line) |
-| Discord (Vencord / Vesktop) | `themes/` (CSS themes) + `settings/settings.json` `enabledThemes`/`themeLinks`/`transparent` (translucent window); Vesktop ↔ Vencord themes map to whichever client the receiver has | every other client setting; stock Discord has no themes → `discord-client` dependency |
+| Discord (Vencord / Vesktop) | When a snapshot selects only `kolira.theme.css` and has no theme links, Apply keeps personal selections and links, enables the Kolira stylesheet once and overlays any explicit transparency setting. Other explicit selections retain snapshot semantics. `themes/` (CSS themes) + `settings/settings.json` `enabledThemes`/`themeLinks`/`transparent` (translucent window); Vesktop ↔ Vencord themes map to whichever client the receiver has | every other client setting; stock Discord has no themes → `discord-client` dependency |
 | Spotify (Spicetify) | `Themes/` + `config-xpui.ini` `[Setting]` `current_theme`, `color_scheme`, `inject_css`, `replace_colors`, `overwrite_assets`, `inject_theme_js`; apply runs `spicetify apply` | `spotify_path`, `prefs_path`, extensions, custom apps; Spicetify itself is a dependency (`spicetify-cli`) |
 | oh-my-posh | the prompt theme the shell's `oh-my-posh init … --config` line uses, stored as `oh-my-posh/kolira.omp.json` | `config.fish` / `.zshrc` / `.bashrc` — only the `--config` path of an existing init line is changed (never added); oh-my-posh is a dependency |
 | fish | `fish_variables` lines `SETUVAR fish_color_*` / `fish_pager_color_*` | other universal variables (`fish_user_paths`, …) |
@@ -51,7 +51,7 @@ takes the family from the theme and keeps the live size.
 | yazi | `theme.toml`, `flavors/` (whole) | `yazi.toml`, `keymap.toml` |
 | bat | `config` lines `--theme…` / `--italic-text…`, `themes/` (then `bat cache --build`) | other `config` lines |
 | Konsole / Yakuake | the default profile's `[Appearance]` (`ColorScheme`, font family — live size kept) + its `.colorscheme` (whole: colours, opacity, blur; travels as an asset) | the profile's command, scrolling, keys…; without a profile a `Theme Profile` (`Parent=FALLBACK/`) is created and made default |
-| Zen / Firefox (default profile from `installs.ini`/`profiles.ini`) | Native palette accent and day/night in `user.js`; native on-accent contrast pair; no userChrome changes or stylesheet enable | personal CSS, userContent, transparency/density/layout, privacy, addons and selected browser theme; `prefs.js` never edited |
+| Zen / Firefox (default profile from `installs.ini`/`profiles.ini`) | Native palette accent and day/night in `user.js`; native on-accent contrast pair. Applying Zen appearance can detach Noctalia imports from the two profile stylesheets | personal CSS, transparency/density/layout, privacy, addons and selected browser theme; `prefs.js` never edited |
 | Neovim | Data-only `nvim/kolira-palette.json`, fixed Kolira colorscheme + after/plugin loader | init.lua/init.vim, plugin specs, personal Lua |
 | Obsidian | Selected vaults: `baseTheme` / legacy `theme`, `cssTheme`, `enabledCssSnippets`, own snippet, active custom theme; portable numbered snapshot slots | font sizes, notes, vault index, Preferences, plugins, unselected vaults |
 | Alacritty | `alacritty/kolira.toml` (`[colors.*]`, `[font]` faces, window opacity/blur/padding/decorations, cursor style) | `[font] size`/offsets; `alacritty.toml` gains `general.import` |
@@ -121,7 +121,46 @@ patched by position (comments, order and other keys stay). kitty/Alacritty use
 the ricers' approach: the look lives in its own file the user's config
 includes; the first save, palette apply or theme apply moves the look out of
 `kitty.conf`/`alacritty.toml` into those files (the original goes to
-`backups/pre-split-<app>-…` or the pre-apply backup).
+`backups/pre-split-<app>-…` or the pre-apply backup). Before splitting the
+configuration, save checks the existing host and include files. A read error
+or an invalid Alacritty include aborts the split and reports the affected path.
+
+When applying after Noctalia, Kolira repairs the known missing delimiter in
+the Alacritty import array only if the complete file then parses. Other live
+Alacritty errors leave both files intact and appear as a skip warning while
+the rest of the theme applies. The managed import has a trailing comma in
+`general.import` so Noctalia can append its import later.
+
+Theme Apply removes the known Noctalia imports when setting Kitty or Foot
+colors, and removes the two Zen CSS imports from eligible default profiles.
+GTK CSS merges the remaining personal rules with the theme when detaching
+the known Noctalia import. Kolira's generated Discord theme disables known
+Noctalia themes, including System24 when its file identifies the Noctalia
+variant. Obsidian removes the enabled Noctalia snippet from the selected
+vault when its CSS identifies the generated snippet. The template resources
+remain available for the next switch. btop keeps a single `color_theme`
+selector. Neovim loads the Kolira color scheme on startup with its own loader.
+
+When removing the only Foot include for Noctalia, Kolira places `[main]`
+after the color sections so the next Noctalia import takes precedence.
+Other includes keep their ordering. A saved tmux or WezTerm palette alone
+does not trigger creation of a startup script without a host configuration
+or an installed executable.
+
+The dependency registry and audit resolve inherited icons from local and
+bundled `index.theme` files on each refresh. These optional additions leave
+the manifest and its installation indices intact. See [dependencies](DEPENDENCIES.md).
+
+Packages can set `zen_gradient` in `theme.json`. With
+`{"mode":"preserve"}`, the current Zen gradient stays as it is and a
+pending gradient update is cancelled. With `"mode":"custom"`, provide
+`primary` as three RGB integers, `secondary` as `#RRGGBBAA`, `opacity`
+between 0 and 1, `texture` as `none` or `grain`, and
+`texture_intensity` between 0 and 1. A package without this field derives
+a gradient from its palette, including the palette file in older snapshots.
+Without a palette, Kolira preserves the gradient. Custom and derived
+gradients apply only to an existing gradient in the uniquely named
+`Space` workspace. Renaming a theme preserves its Zen gradient policy.
 
 Not stored, because they are not appearance: `QtProject.conf` (file-dialog
 state), `obsidian.json` (vault list) and Obsidian `Preferences` (spellcheck,
@@ -297,9 +336,21 @@ kolira automation [--json] | set KEY=ask|always|never … | ask   # the user's c
   mark on a generated asset (Paper's Breeze-derived scheme).
 - **apply** (full theme apply):
   - **Stage 1 — blocking, under `MutationGuard`** (default): restores KDE Plasma,
-    KWin, Qt, GTK, wallpaper from the theme snapshot. Pre-apply backup, plasmashell
+    KWin, Qt, GTK, wallpaper from the theme snapshot. With GTK 4 selected,
+    Apply preserves an explicit `gtk-4.0/kolira.css` from the snapshot, including
+    its translucency and custom rules. If the resource is absent, the package
+    palette supplies it. With neither resource nor palette, Kolira removes its
+    managed import and CSS. A manual restore point restores the recorded GTK 4
+    host and override files byte for byte, including recorded absence.
+    Pre-apply backup, plasmashell
     stopped and restarted, colour scheme / accent / widget style / KWin effects /
     kitty re-applied.
+    Window/control geometry stays in each theme's snapshot files: rounded
+    themes set 15 px window corners and 8 px GTK controls; included Klassy
+    presets set 15 px windows and 8 px titlebar buttons; Wofi snapshots use
+    15 px windows and 8 px search/results controls. Paper and Minecraft retain
+    square corners. Kvantum control shapes are drawn into each selected style's
+    SVG assets and have no shared numeric radius setting.
   - **Stage 2 — follow-up under the same `MutationGuard`, no second Plasma
     restart**: cached editor installation and palette-generated Discord/Vesktop/
     Vencord, Konsole/Yakuake, Kitty, Ghostty, Cava,
@@ -500,6 +551,7 @@ warning and its own checkbox:
 |---|---|---|
 | restart Vesktop / Discord (Vencord) | the apply changed the client's themes/settings and it is running (a newly enabled theme, the translucent window) | a voice call or screen share ends |
 | restart Zen / Firefox | the apply changed `user.js` / `userChrome.css` and the browser is running | calls and downloads stop; tabs return with session restore |
+| restart Nautilus | GTK 4/libadwaita CSS changed and Nautilus is running | open windows close; finish file operations first |
 
 A restart asks the program to quit (SIGTERM — a normal quit, browsers save
 the session), waits up to 20 s and starts it again; a program that does not
@@ -686,10 +738,11 @@ A small icon theme that inherits Breeze must not ship generic prefix names.
 KIconLoader shortens a missing name at each dash *inside the current theme*
 before it reaches the inherited one, so a bundled `preferences-desktop.svg`
 replaced every `preferences-desktop-*` System Settings icon, and `folder.svg`
-replaces every `folder-*` one. Minecraft therefore ships no `preferences-*` or
-`games` icon, and gives its chest `folder` explicit variants (`folder-open`,
-documents, downloads, music, pictures, videos, `user-home`, `user-desktop`);
-the remaining `folder-*` names still show the plain chest.
+replaces every `folder-*` one. The bundled sets use separate directories
+`Kolira-Overworld` and `Kolira-Sakura` so previously installed files cannot
+reintroduce the generic names. The chest and pink folder are available as
+`inode-directory`. Both sets keep explicit variants for documents, downloads,
+music, pictures and videos. Other folder variants can fall back to the parent.
 
 `kolira lint NAME [--json]` (also appended to the text output of `kolira check`
 and returned as `warnings` by `agent.prepare`) reports what availability checks
@@ -709,7 +762,8 @@ cannot see:
   sees it);
 - a terminal palette (kitty, Alacritty, Konsole, ghostty, wezterm, foot) whose
   foreground is below 4.5:1 or bright black below 2:1 against the background
-  (fish autosuggestions use bright black);
+  (fish autosuggestions use bright black). For repeated Kitty keys the last
+  assignment in each file is checked;
 - a GTK `colors.css` pair (theme fg/bg, selected fg/bg) whose foreground is below
   4.5:1 against its background (GTK 3/4 apps read these, not the KDE scheme).
 

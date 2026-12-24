@@ -30,7 +30,7 @@ ColorizeWindowOutlineWithButton=false
 DrawTitleBarSeparator=false
 IconSize=IconVerySmall
 RoundAllCornersWhenNoBorders=true
-WindowCornerRadius=10
+WindowCornerRadius=15
 
 [WindowOutlineStyle]
 WindowOutlineCustomWithContrastOpacityActive=100

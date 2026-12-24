@@ -161,7 +161,7 @@ Frutiger Aero Light — Windows 7 в исходном виде: белые ок�
 
 Полупрозрачные серо-каменные поверхности со стеклянным Better Blur DX и зелёными акцентами травы, квадратные объёмные Qt/GTK-контролы, детали дубовой панели и воксельный ночной пейзаж. Better Blur DX включён; стандартный блюр KWin и переключатели анимаций выключены. Раскладки панелей и fastfetch сохраняются.
 
-Включённые MIT-ресурсы: оригинальные SVG/конфиг Kvantum `MinecraftOverworld`, цветовая схема KDE, 16 пиксельных SVG-значков (с fallback `breeze,hicolor`), умолчания Look & Feel, семейство Zed, палитры btop/Konsole и сгенерированные ИИ ночные обои. Происхождение: `minecraft-overworld-dark/LICENSE`, включается в экспорт.
+В комплект под лицензией MIT входят SVG и конфиг Kvantum `MinecraftOverworld`, цветовая схема KDE, 22 пиксельных SVG-значка `Kolira-Overworld` с наследованием `breeze,hicolor`, умолчания Look & Feel, семейство Zed, палитры btop/Konsole и сгенерированные ИИ ночные обои. Файл `minecraft-overworld-dark/LICENSE` включается в экспорт.
 
 Внешние зависимости: Better Blur DX, плагин виджетов Kvantum, декорация Klassy и шрифт Monocraft (`otf-monocraft` в AUR); GTK использует системную базу Breeze. VS Code/Cursor используют встроенную тему Default Dark Modern с локальными переопределениями цветов. Для этой темы ничего не скачивается из магазина расширений редактора. Размеры шрифтов при применении остаются пользовательскими.
 
@@ -175,7 +175,7 @@ Frutiger Aero Light — Windows 7 в исходном виде: белые ок�
 |---|---|
 | Цветовые схемы KDE и Konsole KoliraSakura, Look & Feel Sakura Dream, сгенерированные палитры приложений | MIT, Kolira |
 | Стиль Kvantum SakuraOrchis | GPL-3.0-or-later, перекраска Sakura Dream из [Orchis KDE](https://github.com/vinceliuice/Orchis-kde) |
-| Пастельно-розовые значки Mignon | GPL-3.0-only, адаптация Sakura Dream [Mignon от Igor Moraes и участников](https://github.com/igorfmoraes/Mignon-icon-theme) |
+| Пастельно-розовые значки `Kolira-Sakura` | GPL-3.0-only, адаптация Sakura Dream [Mignon от Igor Moraes и участников](https://github.com/igorfmoraes/Mignon-icon-theme) |
 | `sakura-dream-wall-1.png` | Оригинальные обои 3840 × 2160. Мейнтейнер Kolira подтвердил право на распространение 2026-11-24. [Источник](https://wallhaven.cc/w/o3x3qm). |
 
 Тема использует Klassy, Better Blur DX, Oh My Posh и `Fluent-pink-Light`, когда они доступны. Этот пакет репозитория включает оригинальные обои рабочего стола. Остальные оригинальные изображения перечислены для справки.

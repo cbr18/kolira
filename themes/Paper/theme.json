@@ -1,4 +1,16 @@
 {
+  "zen_gradient": {
+    "mode": "custom",
+    "primary": [
+      245,
+      235,
+      220
+    ],
+    "secondary": "#E8D5B773",
+    "opacity": 0.4,
+    "texture": "grain",
+    "texture_intensity": 0.125
+  },
   "appearance_only": true,
   "assets": [
     {

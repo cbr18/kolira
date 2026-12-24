@@ -31,8 +31,8 @@ BlurMenus=true
 BlurNonMatching=true
 BlurStrength=11
 Contrast=80
-CornerRadius=14
-RefractionCornerRadius=14
+CornerRadius=15
+RefractionCornerRadius=15
 RefractionEdgeSize=14
 RefractionMode=1
 RefractionNormalPow=4
@@ -47,7 +47,7 @@ BorderActivateAll=5
 
 [Effect-wobblywindows]
 AdvancedMode=true
-Drag=86
+Drag=55
 MoveFactor=8
-Stiffness=38
+Stiffness=16
 WobblynessLevel=3

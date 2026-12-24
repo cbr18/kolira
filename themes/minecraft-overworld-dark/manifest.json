@@ -39,7 +39,8 @@
       "paths": [
         ".config/gtk-4.0/settings.ini",
         ".config/gtk-4.0/gtk.css",
-        ".config/gtk-4.0/colors.css"
+        ".config/gtk-4.0/colors.css",
+        ".config/gtk-4.0/kolira.css"
       ]
     },
     {
@@ -133,7 +134,7 @@
     {
       "id": "icons",
       "paths": [
-        ".local/share/icons/minecraft-overworld-dark"
+        ".local/share/icons/Kolira-Overworld"
       ]
     },
     {

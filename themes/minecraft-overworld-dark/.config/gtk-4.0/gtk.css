@@ -12,3 +12,4 @@ selection { background-color: @theme_selected_bg_color; color: @theme_selected_f
 headerbar, toolbar, menubar, menu, popover { background-image: none; background-color: #383838; color: #cccccc; border-radius: 0; }
 menuitem:hover { background-color: #70b237; color: #000000; }
 scrollbar slider { background-color: #747474; border-radius: 0; }
+@import 'kolira.css';
