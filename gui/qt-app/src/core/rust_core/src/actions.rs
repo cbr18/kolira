@@ -72,6 +72,14 @@ const APPS: &[App] = &[
         warning:
             "open calls and downloads in Firefox stop; tabs come back if session restore is on",
     },
+    App {
+        id: "nautilus",
+        title: "Nautilus",
+        processes: &["nautilus"],
+        launch: &["nautilus"],
+        marker: ".config/gtk-4.0",
+        warning: "open Nautilus windows close; finish file operations before restarting",
+    },
 ];
 
 fn no_apply() -> bool {
@@ -147,7 +155,16 @@ pub(crate) fn for_changes(dir: &Path, changes: &[std::path::PathBuf]) -> Vec<Act
     let mut out = vec![];
     for app in APPS {
         let root = crate::paths::live_path(app.marker);
-        if changes.iter().any(|path| path.starts_with(&root)) && running(app.processes).is_some() {
+        let zen_roots = (app.id == "zen").then(crate::browser_appearance::zen_roots);
+        if changes.iter().any(|path| {
+            path.starts_with(&root)
+                || zen_roots.is_some_and(|roots| {
+                    roots
+                        .iter()
+                        .any(|root| path.starts_with(crate::paths::live_path(root)))
+                })
+        }) && running(app.processes).is_some()
+        {
             out.push(Action {
                 id: app.id.into(),
                 kind: "restart".into(),
@@ -161,6 +178,7 @@ pub(crate) fn for_changes(dir: &Path, changes: &[std::path::PathBuf]) -> Vec<Act
     // Group the applications that read these settings only on startup.
     let appearance_markers = [
         (".config/micro", "Micro"),
+        (crate::neovim::DATA, "Neovim"),
         (".config/glow", "Glow"),
         (".config/GIMP/3.0", "GIMP"),
         (".config/heroic", "Heroic"),

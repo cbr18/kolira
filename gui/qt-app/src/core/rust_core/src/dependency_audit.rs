@@ -139,7 +139,7 @@ fn collect(options: &Options) -> Result<Vec<Item>> {
                 dir.join(theme::MANIFEST).is_file(),
                 "no manifest for theme {name}"
             );
-            for dependency in theme::load(&dir)?.dependencies {
+            for dependency in deps::registry_dependencies(&dir)? {
                 add(Some(name.clone()), dependency);
             }
         } else {

@@ -34,7 +34,7 @@ const SHAPES: &[&str] = &["rectangle", "rounded", "parallelogram"];
 const SPEEDS: &[&str] = &["fast", "standard", "smooth"];
 const REDUCED_MOTION: &[&str] = &["system", "on", "off"];
 
-pub(crate) fn apply(name: &str) -> Result<Value> {
+pub fn apply(name: &str) -> Result<Value> {
     use crate::{operation, paths, profile, theme};
 
     let dir = paths::profile_dir(name)?;

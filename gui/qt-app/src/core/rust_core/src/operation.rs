@@ -787,6 +787,7 @@ pub fn run<T>(profile: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
     save(&record)?;
     CURRENT.with(|c| *c.borrow_mut() = Some(record));
     HOOK_ERRORS.with(|e| e.borrow_mut().clear());
+    crate::zen::discard_staged_gradient();
     let outcome = work().and_then(|value| {
         hook_checkpoint()?;
         Ok(value)
@@ -835,6 +836,14 @@ pub fn run<T>(profile: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
                 }
             }
             save(&record)?;
+            if record.state == "succeeded" {
+                if let Err(error) =
+                    crate::zen::finish_gradient(&record.id, record.restored_operation.is_some())
+                {
+                    crate::error_log::log_error("Zen gradient", &format!("{error:#}"));
+                    eprintln!("Warning: could not apply Zen gradient: {error:#}");
+                }
+            }
             // Bounded retention for the apply's own footprint (best-effort):
             // never fails an otherwise successful apply. The just-finished
             // operation is protected from eviction inside the sweep.
@@ -842,6 +851,7 @@ pub fn run<T>(profile: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
             Ok(value)
         }
         Err(error) => {
+            crate::zen::discard_staged_gradient();
             record.error = Some(format!("{error:#}"));
             if let Some(backup) = &record.backup {
                 record.state = "recovering".into();
@@ -1128,6 +1138,11 @@ pub fn recover(id: &str, force: bool) -> Result<Record> {
     .into();
     record.updated = now();
     save(&record)?;
+    if record.state == "rolled_back" {
+        if let Err(error) = crate::zen::finish_gradient(&record.id, true) {
+            crate::error_log::log_error("Zen gradient", &format!("{error:#}"));
+        }
+    }
     Ok(record)
 }
 

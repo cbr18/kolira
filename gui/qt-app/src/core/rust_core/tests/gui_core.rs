@@ -3287,3 +3287,79 @@ fn failed_core_and_cli_calls_are_written_to_a_bounded_error_log() {
     // Only errors land here: one line per failure, nothing else.
     assert!(log.lines().all(|line| line.contains(" ERROR ")), "{log}");
 }
+
+#[test]
+fn wofi_uses_package_apply_and_checks_requirements() {
+    let h = Home::new();
+    h.seed();
+    h.write(".config/kitty/kitty.conf", "font_size 13\n");
+    let bundled: Value =
+        serde_json::from_str(include_str!("../../../../../../themes/glass/theme.json")).unwrap();
+    let package = json!({
+        "schema": "kolira/theme@2",
+        "name": "demo",
+        "palette": bundled["palette"],
+        "app_targets": ["kitty"]
+    });
+    let manifest = ".config/kolira/themes/demo/theme.json";
+    h.write(manifest, &package.to_string());
+    h.write(".config/wofi/style.css", "@import url(\"kolira.css\");\n");
+    h.write(".config/wofi/kolira.css", "window { color: red; }\n");
+    h.executable(
+        "wofi",
+        r#"#!/bin/sh
+[ -f kolira.css ] || exit 1
+while IFS= read -r line; do
+    case "$line" in
+        'Apply profile') printf 'Apply profile\n'; exit ;;
+        demo*) [ -z "$KOLIRA_CANCEL_MENU" ] && printf 'demo\n'; exit ;;
+    esac
+done
+"#,
+    );
+
+    let menu = |cancel: bool| {
+        let command = h.command("unused");
+        let mut menu = Command::new(env!("CARGO_BIN_EXE_theme-menu"));
+        menu.envs(
+            command
+                .get_envs()
+                .filter_map(|(key, value)| value.map(|value| (key, value))),
+        );
+        for (key, value) in command.get_envs() {
+            if value.is_none() {
+                menu.env_remove(key);
+            }
+        }
+        if cancel {
+            menu.env("KOLIRA_CANCEL_MENU", "1");
+        }
+        menu.output().unwrap()
+    };
+
+    assert!(menu(true).status.success());
+    assert!(!h.path(".config/kitty/kolira.conf").exists());
+    let outcome = menu(false);
+    assert!(outcome.status.success(), "{outcome:?}");
+    assert!(h.path(".config/kitty/kolira.conf").is_file());
+
+    let mut missing = package;
+    missing["dependencies"] = json!([{
+        "kind": "icons", "name": "MissingExactIconPack", "source": "package", "id": "missing-icons"
+    }]);
+    h.write(manifest, &missing.to_string());
+    let outcome = menu(false);
+    assert!(!outcome.status.success(), "{outcome:?}");
+    assert!(String::from_utf8_lossy(&outcome.stderr).contains("MissingExactIconPack"));
+
+    fs::remove_file(h.path(manifest)).unwrap();
+    h.write(
+        ".config/kolira/themes/demo/.config/kitty/kolira.conf",
+        "foreground #123456\n",
+    );
+    let outcome = menu(false);
+    assert!(outcome.status.success(), "{outcome:?}");
+    assert!(fs::read_to_string(h.path(".config/kitty/kolira.conf"))
+        .unwrap()
+        .contains("#123456"));
+}

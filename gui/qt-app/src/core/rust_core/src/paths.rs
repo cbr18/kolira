@@ -5,9 +5,12 @@
 //! `$XDG_CONFIG_HOME/kolira`; the old `kde-theme-profile` / `theme-profile` folders are moved
 //! there on start by Rust; Python only resolves the canonical path.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 
 pub fn home_dir() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
@@ -15,6 +18,16 @@ pub fn home_dir() -> PathBuf {
 
 pub fn config_home() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| home_dir().join(".config"))
+}
+
+pub(crate) fn read_optional_text(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
+            Ok(None)
+        }
+        Err(error) => Err(error).with_context(|| format!("Cannot read {}", path.display())),
+    }
 }
 
 pub fn cache_home() -> PathBuf {
@@ -43,7 +56,15 @@ pub fn theme_root() -> PathBuf {
                 ]
             })
             .collect();
-        migrate_old_names(&old_roots, &preferred);
+        if let Err(error) = migrate_old_names(&old_roots, &preferred) {
+            eprintln!("Kolira data migration: {error:#}");
+            if in_dot_config != preferred
+                && in_dot_config.is_dir()
+                && !preferred.join("themes").is_dir()
+            {
+                return in_dot_config;
+            }
+        }
     }
     if preferred.exists() || !in_dot_config.exists() {
         preferred
@@ -57,47 +78,115 @@ pub fn theme_root() -> PathBuf {
 /// Runs on every start and does nothing once done. It merges, because something
 /// may have created the new folder first (the installer's backups). Nothing is
 /// overwritten: an entry that exists in both places stays in the old folder.
-fn migrate_old_names(old_roots: &[PathBuf], new_root: &Path) {
+fn migrate_old_names(old_roots: &[PathBuf], new_root: &Path) -> Result<()> {
     for old in old_roots {
-        if !old.is_dir() || old == new_root {
+        if !is_directory(old) || old == new_root {
             continue;
         }
-        move_children(old, new_root);
-        let _ = std::fs::remove_dir(old);
+        move_children(old, new_root)?;
+        let _ = fs::remove_dir(old);
     }
     let (old_themes, themes) = (new_root.join("profiles"), new_root.join("themes"));
-    if old_themes.is_dir() {
-        move_children(&old_themes, &themes);
-        let _ = std::fs::remove_dir(&old_themes);
+    if is_directory(&old_themes) {
+        move_children(&old_themes, &themes)?;
+        let _ = fs::remove_dir(&old_themes);
     }
-    let Ok(entries) = std::fs::read_dir(&themes) else {
-        return;
-    };
-    for entry in entries.flatten() {
+    if !is_directory(&themes) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&themes)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() || !is_directory(&entry.path().join(".config")) {
+            continue;
+        }
         let target = entry.path().join(".config").join(DATA_DIR);
         for name in OLD_DATA_DIRS {
             let inner = entry.path().join(".config").join(name);
-            if inner != target && inner.is_dir() {
-                move_children(&inner, &target);
-                let _ = std::fs::remove_dir(&inner);
+            if inner != target && is_directory(&inner) {
+                move_children(&inner, &target)?;
+                let _ = fs::remove_dir(&inner);
             }
         }
     }
+    Ok(())
 }
 
-fn move_children(from: &Path, to: &Path) {
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return;
-    };
-    let _ = std::fs::create_dir_all(to);
-    for entry in entries.flatten() {
+fn is_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+}
+
+fn move_children(from: &Path, to: &Path) -> Result<()> {
+    let entries = fs::read_dir(from).with_context(|| format!("Cannot list {}", from.display()))?;
+    ensure_migration_directory(to)?;
+    for entry in entries {
+        let entry = entry?;
+        let source = entry.path();
         let target = to.join(entry.file_name());
-        if !target.exists() {
-            let _ = std::fs::rename(entry.path(), &target);
-        } else if entry.path().is_dir() && target.is_dir() && entry.file_name() == "backups" {
-            move_children(&entry.path(), &target);
-            let _ = std::fs::remove_dir(entry.path());
+        if (entry.file_name() == "backups" || entry.file_name() == "themes")
+            && entry.file_type()?.is_dir()
+            && is_directory(&target)
+        {
+            move_children(&source, &target)?;
+            let _ = fs::remove_dir(&source);
+        } else {
+            move_entry(&source, &target).with_context(|| {
+                format!(
+                    "Cannot migrate {} to {}",
+                    source.display(),
+                    target.display()
+                )
+            })?;
         }
+    }
+    Ok(())
+}
+
+fn ensure_migration_directory(path: &Path) -> Result<()> {
+    fs::create_dir_all(path)?;
+    anyhow::ensure!(
+        is_directory(path),
+        "Not a migration directory: {}",
+        path.display()
+    );
+    Ok(())
+}
+
+fn move_entry(source: &Path, target: &Path) -> Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    use rustix::io::Errno;
+
+    if fs::symlink_metadata(target).is_ok() {
+        return Ok(());
+    }
+    match renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE) {
+        Ok(()) | Err(Errno::EXIST) => Ok(()),
+        Err(Errno::XDEV) => copy_across_filesystems(source, target),
+        Err(Errno::NOENT) if fs::symlink_metadata(target).is_ok() => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn copy_across_filesystems(source: &Path, target: &Path) -> Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    use rustix::io::Errno;
+
+    let parent = target.parent().context("Missing migration parent")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".kolira-migrate-")
+        .tempdir_in(parent)?;
+    let copy = staging.path().join("entry");
+    crate::profile::copy_tree(source, &copy)?;
+    match renameat_with(CWD, &copy, CWD, target, RenameFlags::NOREPLACE) {
+        Ok(()) => {
+            if is_directory(source) {
+                fs::remove_dir_all(source)?;
+            } else {
+                fs::remove_file(source)?;
+            }
+            Ok(())
+        }
+        Err(Errno::EXIST) => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -107,7 +196,7 @@ pub fn migrated_backup_path(path: &Path) -> PathBuf {
     if path.exists() {
         return path.to_path_buf();
     }
-    for name in ["kde-theme-profile", "theme-profile"] {
+    for name in OLD_DATA_DIRS {
         for base in [config_home(), home_dir().join(".config")] {
             if let Ok(suffix) = path.strip_prefix(base.join(name).join("backups")) {
                 let migrated = theme_root().join("backups").join(suffix);
@@ -373,6 +462,63 @@ mod migration_tests {
     use super::*;
 
     #[test]
+    fn copy_migration_preserves_modes_links_and_conflicting_sources() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let destination = tmp.path().join("destination");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("data"), b"payload").unwrap();
+        fs::set_permissions(source.join("data"), fs::Permissions::from_mode(0o640)).unwrap();
+        symlink("data", source.join("link")).unwrap();
+
+        copy_across_filesystems(&source, &destination).unwrap();
+        assert!(!source.exists());
+        assert_eq!(fs::read(destination.join("data")).unwrap(), b"payload");
+        assert_eq!(
+            fs::metadata(destination.join("data"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o640
+        );
+        assert_eq!(
+            fs::read_link(destination.join("link")).unwrap(),
+            Path::new("data")
+        );
+
+        fs::write(&source, b"conflicting").unwrap();
+        copy_across_filesystems(&source, &destination).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), b"conflicting");
+        assert_eq!(fs::read(destination.join("data")).unwrap(), b"payload");
+    }
+
+    #[test]
+    fn copy_migration_does_not_publish_or_remove_an_incomplete_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let target = tmp.path().join("target");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("data"), b"original").unwrap();
+        let fifo = source.join("fifo");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+
+        assert!(copy_across_filesystems(&source, &target).is_err());
+        assert!(!target.exists());
+        assert_eq!(fs::read(source.join("data")).unwrap(), b"original");
+
+        fs::remove_file(fifo).unwrap();
+        copy_across_filesystems(&source, &target).unwrap();
+        assert_eq!(fs::read(target.join("data")).unwrap(), b"original");
+    }
+
+    #[test]
     fn old_folder_names_move_and_nothing_is_overwritten() {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("theme-profile"), tmp.path().join("kolira"));
@@ -388,7 +534,7 @@ mod migration_tests {
         // The installer got there first.
         std::fs::create_dir_all(new.join("backups/deploy")).unwrap();
         std::fs::write(new.join("app-preferences.json"), "new").unwrap();
-        migrate_old_names(std::slice::from_ref(&old), &new);
+        migrate_old_names(std::slice::from_ref(&old), &new).unwrap();
         assert!(new
             .join("themes/mine/.config/kolira/palette.json")
             .is_file());
@@ -407,7 +553,7 @@ mod migration_tests {
         );
         assert!(!old.join("profiles").exists() && !new.join("profiles").exists());
         // Done: a second run changes nothing.
-        migrate_old_names(std::slice::from_ref(&old), &new);
+        migrate_old_names(std::slice::from_ref(&old), &new).unwrap();
         assert!(new.join("themes/mine").is_dir());
     }
 }

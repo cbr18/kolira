@@ -122,6 +122,8 @@ pub struct Package {
         skip_serializing_if = "crate::browser_appearance::ZenOverrides::is_empty"
     )]
     pub zen_overrides: crate::browser_appearance::ZenOverrides,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zen_gradient: Option<crate::zen::Gradient>,
     #[serde(default, skip_serializing_if = "crate::obsidian::Overrides::is_empty")]
     pub obsidian_overrides: crate::obsidian::Overrides,
 }
@@ -486,6 +488,9 @@ pub fn validate_assets(package: &Package) -> Result<()> {
     }
     if let Some(palette) = &package.palette {
         palette.validate()?;
+    }
+    if let Some(gradient) = &package.zen_gradient {
+        gradient.validate()?;
     }
     for target in &package.app_targets {
         anyhow::ensure!(
@@ -1363,6 +1368,7 @@ pub fn save(name: &str, options: &SaveOptions) -> Result<Package> {
         package.wallpaper_collection = prev.wallpaper_collection.clone();
         package.app_targets = prev.app_targets.clone();
         package.zen_overrides = prev.zen_overrides.clone();
+        package.zen_gradient = prev.zen_gradient.clone();
         for editor in &prev.editor_themes {
             if !package
                 .editor_themes
@@ -1612,6 +1618,7 @@ pub fn prune(name: &str) -> Result<usize> {
     package.created = old.created.clone();
     package.gsettings_gtk_theme = old.gsettings_gtk_theme.clone();
     package.wallpaper_collection = old.wallpaper_collection.clone();
+    package.zen_gradient = old.zen_gradient.clone();
     carry_licences(&old, &mut package);
     write_manifest(&dir, &package)?;
     let keep: std::collections::HashSet<PathBuf> =
@@ -2154,6 +2161,10 @@ fn apply_inner(
         options.sync_apps.then_some(&package),
     )?;
     let changed_paths = crate::operation::changed_paths()?;
+    let selected = crate::profile::resolve_cli_paths(None)?;
+    if let Some(warning) = crate::profile::alacritty_apply_warning(&dir, &selected) {
+        report.skipped.push(warning);
+    }
     if dir.join(crate::spicetify::CONFIG).is_file()
         || changed_paths
             .iter()

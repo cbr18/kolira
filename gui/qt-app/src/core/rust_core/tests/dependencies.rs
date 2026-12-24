@@ -534,3 +534,116 @@ fn asynchronous_job_can_be_cancelled_after_start_request_returns() {
     }
     assert_eq!(h.rows()[0]["installed"], false);
 }
+
+#[test]
+fn registry_resolves_icon_parents_without_rewriting_the_theme() {
+    let h = Home::new();
+    let manifest = h.p("config/kolira/themes/one/theme.json");
+    let original = json!({
+        "schema":"kolira/theme@2", "name":"one", "values":{"icon_theme":"YAMIS"},
+        "dependencies":[{"kind":"icons","name":"YAMIS","source":"kde-store","id":"2303161"}]
+    })
+    .to_string();
+    fs::write(&manifest, &original).unwrap();
+    let index = |name: &str, parents: &str| {
+        let dir = h.p(&format!("data/icons/{name}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("index.theme"),
+            format!("[Icon Theme]\nInherits={parents}\n"),
+        )
+        .unwrap();
+    };
+    let list = || {
+        let out = h
+            .cmd(&["dependencies", "list", "--theme=one", "--json"])
+            .env("XDG_DATA_DIRS", h.p("system"))
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Vec<Value>>(&out.stdout).unwrap()
+    };
+    index("YAMIS", "Cosmic");
+    let rows = list();
+    assert_eq!(rows.len(), 2);
+    assert!(rows
+        .iter()
+        .any(|r| r["dependency"]["name"] == "Cosmic" && r["installed"] == false));
+    index("Cosmic", "Pop,YAMIS");
+    index("Pop", "Cosmic");
+    let rows = list();
+    assert_eq!(rows.len(), 3);
+    for row in &rows {
+        let dep = &row["dependency"];
+        assert_eq!(dep["optional"], dep["name"] != "YAMIS");
+        assert_eq!(row["installed"], true);
+    }
+    let gui = h.rpc("dependency.list", json!({}), "ok");
+    assert!(gui["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["dependency"]["name"] == "Pop"));
+    let audit = h
+        .cmd(&["dependencies", "audit", "--theme=one", "--json"])
+        .env("KTM_OFFLINE", "1")
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&audit.stdout).unwrap();
+    assert!(report["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["dependency"]["name"] == "Pop"));
+    index("Cosmic", "");
+    assert_eq!(list().len(), 2);
+    assert_eq!(fs::read_to_string(manifest).unwrap(), original);
+}
+
+#[test]
+fn bundled_icon_parents_and_required_shared_resources_keep_their_priority() {
+    let h = Home::new();
+    let theme = h.p("config/kolira/themes/one");
+    let bundled = theme.join(".local/share/icons/Embedded");
+    fs::create_dir_all(&bundled).unwrap();
+    fs::write(
+        bundled.join("index.theme"),
+        "[Icon Theme]\nInherits=Shared,Explicit\n",
+    )
+    .unwrap();
+    fs::write(
+        theme.join("theme.json"),
+        json!({
+            "schema":"kolira/theme@2","name":"one","values":{"icon_theme":"Embedded"},
+            "dependencies":[{"kind":"icons","name":"Explicit","source":"kde-store","id":"123"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let other = h.p("config/kolira/themes/two");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(
+        other.join("theme.json"),
+        json!({
+            "schema":"kolira/theme@2","name":"two",
+            "dependencies":[{"kind":"icons","name":"Shared","source":"none"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let rows = h.rows();
+    assert_eq!(rows.len(), 2);
+    let shared = rows
+        .iter()
+        .find(|r| r["dependency"]["name"] == "Shared")
+        .unwrap();
+    assert_eq!(shared["themes"], json!(["one", "two"]));
+    assert_eq!(shared["dependency"]["optional"], false);
+    assert_eq!(shared["requirements"][0]["optional"], false);
+    assert!(rows.iter().any(|r| r["dependency"]["id"] == "123"));
+    fs::remove_file(other.join("theme.json")).unwrap();
+    assert!(h
+        .rows()
+        .iter()
+        .any(|r| r["dependency"]["name"] == "Shared" && r["dependency"]["optional"] == true));
+}

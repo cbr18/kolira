@@ -358,7 +358,11 @@ pub fn plan(source: &Path, package: &crate::theme::Package, plan: &mut Plan) -> 
         .map(bundle_resources)
         .unwrap_or_default();
     for id in TARGETS {
-        let configured = paths_for(id).iter().any(|r| paths::live_path(r).exists());
+        // A restored palette alone is not an application installation. Creating
+        // executable hosts only after restore bypasses the backup and undo plan.
+        let configured = paths_for(id).iter().any(|r| {
+            !matches!(r.as_str(), TMUX_DATA | WEZ_DATA) && paths::live_path(r).exists()
+        });
         if !configured && which::which(id).is_err() {
             continue;
         }
@@ -565,32 +569,42 @@ pub fn foot_merge(source: &str, live: &str) -> Result<String> {
             cleaned = cleaned.replace(BEGIN, "").replace(END, "");
         }
     }
-    let live = cleaned.as_str();
-    let mut colour = false;
-    let mut out = String::new();
-    for line in live.split_inclusive('\n') {
-        let t = line.trim();
-        if t.starts_with('[') {
-            colour = ["[colors]", "[colors-dark]", "[colors-light]"].contains(&t);
+    // Noctalia inserts its include immediately below [main]. Foot applies
+    // colours in file order, so a later switch must put that include last.
+    let mut detached = false;
+    let mut other_include = false;
+    cleaned = cleaned
+        .split_inclusive('\n')
+        .filter(|line| {
+            if let Some((key, value)) = line.trim().split_once('=') {
+                if key.trim() == "include" {
+                    if crate::appearance::config_import(value.trim(), "foot", "themes/noctalia") {
+                        detached = true;
+                        return false;
+                    }
+                    other_include = true;
+                }
+            }
+            true
+        })
+        .collect();
+    let merged = crate::appearance::ini_merge(&source, &cleaned, crate::appearance::FOOT);
+    if !detached || other_include {
+        return Ok(merged);
+    }
+    let mut sections = crate::appearance::parse_ini(&merged);
+    let main = sections.iter().position(|s| s.group() == "main");
+    match main {
+        Some(i) => {
+            let section = sections.remove(i);
+            sections.push(section);
         }
-        if colour
-            && t.split_once('=')
-                .is_some_and(|(key, _)| keys.contains(&key.trim()))
-        {
-            continue;
-        }
-        out.push_str(line);
+        None => sections.push(crate::appearance::Section {
+            header: Some("[main]".into()),
+            lines: vec!["# Keep theme includes after the colour sections.".into()],
+        }),
     }
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str(BEGIN);
-    out.push_str(&source);
-    if !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str(END);
-    Ok(out)
+    Ok(crate::appearance::render_ini(&sections))
 }
 
 /// Refuse an older parser before changing its config; NO_APPLY never starts binaries.

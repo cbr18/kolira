@@ -476,3 +476,58 @@ fn generated_selected_text_is_readable_in_all_eight_palettes() {
         }
     }
 }
+
+#[test]
+fn foot_allows_noctalia_to_take_over_again_after_apply() {
+    use kolira_core::four_apps as apps;
+    let colors = "[colors-dark]\nbackground=282a36\n";
+    let include = "include=~/.config/foot/themes/noctalia";
+    for personal in ["", "font=Monospace:size=14\n"] {
+        let host = format!("[main]\n{include}\n{personal}");
+        let applied = apps::foot_merge(colors, &host).unwrap();
+        assert!(!applied.contains(include));
+        assert!(applied.contains(personal));
+        assert!(applied.find("background=").unwrap() < applied.find("[main]").unwrap());
+        assert_eq!(apps::foot_merge(colors, &applied).unwrap(), applied);
+        let switched = applied.replace("[main]", &format!("[main]\n{include}"));
+        assert_eq!(apps::foot_merge(colors, &switched).unwrap(), applied);
+    }
+    let custom = format!("[main]\n{include}\ninclude=personal.ini\n");
+    let applied = apps::foot_merge(colors, &custom).unwrap();
+    assert!(applied.find("personal.ini").unwrap() < applied.find("background=").unwrap());
+}
+
+#[test]
+fn snapshot_palettes_alone_do_not_create_untracked_terminal_hosts() {
+    let h = Home::new();
+    h.palette(json!(["tmux", "wezterm"]));
+    let palette = serde_json::from_str(&h.text(".config/kolira/palette.json")).unwrap();
+    let data = kolira_core::tmux_runtime::styles(&palette);
+    h.write(
+        ".config/kolira/themes/next/.config/tmux/kolira.json",
+        &serde_json::to_string(&data).unwrap(),
+    );
+    h.write(
+        ".config/kolira/themes/next/.config/wezterm/kolira.toml",
+        &kolira_core::four_apps::wezterm(&palette),
+    );
+    for name in ["next", "next", "neutral"] {
+        let out = h
+            .command(&["apply", name, "--without-dependencies"])
+            .env("PATH", h.path("empty"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for rel in [
+            ".config/tmux/kolira.conf",
+            ".config/tmux/tmux.conf",
+            ".config/wezterm/wezterm.lua",
+        ] {
+            assert!(!h.path(rel).exists(), "{rel}");
+        }
+    }
+}

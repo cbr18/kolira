@@ -2,7 +2,7 @@
 //! Vencord (`~/.config/Vencord`) and Vesktop (`~/.config/vesktop`).
 //!
 //! * a theme carries the client's `themes/` folder and, from
-//!   `settings/settings.json`, only `enabledThemes` / `themeLinks`;
+//!   `settings/settings.json`, only `enabledThemes` / `themeLinks` / `transparent`;
 //! * the palette generates `themes/kolira.theme.css` on top of the
 //!   popular midnight theme (MIT, refact0r — the approach of matugen's
 //!   template; midnight is loaded from its site) and enables it. Vencord
@@ -125,12 +125,50 @@ pub fn css(p: &Palette, opacity: f64) -> String {
 
 /// `settings.json` with `theme` added to `enabledThemes` (positional patch).
 pub fn enable(settings: &str, theme: &str) -> String {
-    let current: Vec<String> = serde_json::from_str::<serde_json::Value>(settings)
-        .ok()
-        .and_then(|v| v.get("enabledThemes").cloned())
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    enable_with_noctalia(settings, theme, false)
+}
+
+/// Older bundles captured the generated stylesheet as the entire selection.
+/// Treat that selection like a palette, leaving custom snapshots explicit.
+pub(crate) fn selects_only_kolira(text: &str) -> bool {
+    let list =
+        |key| crate::appearance::jsonc_member(text, key).map(serde_json::from_str::<Vec<String>>);
+    matches!(list("enabledThemes"), Some(Ok(names)) if names == [THEME_FILE])
+        && list("themeLinks").is_none_or(|links| links.is_ok_and(|v| v.is_empty()))
+}
+
+pub(crate) fn enable_after_noctalia(
+    plan: &mut crate::change_plan::Plan,
+    dir: &std::path::Path,
+    settings: &str,
+) -> Result<String> {
+    let system24 = plan
+        .text(&dir.join("themes/discord-system24.css"))?
+        .is_some_and(|text| {
+            text.lines()
+                .take(8)
+                .any(|line| line.trim() == "* @name Noctalia System24")
+        });
+    Ok(enable_with_noctalia(settings, THEME_FILE, system24))
+}
+
+fn enable_with_noctalia(settings: &str, theme: &str, system24: bool) -> String {
+    let current: Vec<String> = match crate::appearance::jsonc_member(settings, "enabledThemes") {
+        Some(value) => match serde_json::from_str(value) {
+            Ok(themes) => themes,
+            Err(_) => return settings.to_owned(),
+        },
+        None => Vec::new(),
+    };
     let mut themes = current;
+    if theme == THEME_FILE {
+        themes.retain(|name| {
+            !matches!(
+                name.as_str(),
+                "noctalia.theme.css" | "noctalia-material.theme.css"
+            ) && !(system24 && name == "discord-system24.css")
+        });
+    }
     if !themes.iter().any(|t| t == theme) {
         themes.push(theme.to_string());
     }
@@ -184,6 +222,21 @@ pub fn apply_palette(p: &Palette, opacity: f64) -> Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_generated_selection_is_additive() {
+        assert!(selects_only_kolira(
+            r#"{"enabledThemes":["kolira.theme.css"]}"#
+        ));
+        for snapshot in [
+            r#"{"enabledThemes":[]}"#,
+            r#"{"enabledThemes":["mine.css","kolira.theme.css"]}"#,
+            r#"{"enabledThemes":["kolira.theme.css"],"themeLinks":["personal"]}"#,
+            r#"{"enabledThemes":["kolira.theme.css"],"themeLinks":null}"#,
+        ] {
+            assert!(!selects_only_kolira(snapshot));
+        }
+    }
 
     #[test]
     fn translucent_backgrounds_and_window() {

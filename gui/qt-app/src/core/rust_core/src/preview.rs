@@ -93,6 +93,7 @@ pub fn prepare(args: &Value) -> Result<Value> {
         "token": report["token"],
         "fileCount": report["file_count"],
         "missing": report["missing"],
+        "warnings": report["warnings"],
         "dependencies": report["dependencies"],
         "actions": report["actions"],
         "keptFields": report["kept_fields"],
@@ -169,12 +170,22 @@ fn build_impl(args: &Value, include_text_diff: bool) -> Result<Value> {
     let keep_wallpaper = requested_keep || wallpaper_selection.keep_current;
     let mut old_layout = plan.text(&paths::live_path(crate::wallpaper::APPLETSRC_REL))?;
     let kept_values = profile::live_values(&kept);
-    let kept_wallpapers: Vec<PathBuf> = if keep_wallpaper {
+    let mut preserved_paths: Vec<PathBuf> = if keep_wallpaper {
         crate::wallpaper::manager::live_references()?
     } else {
         Vec::new()
     };
-    let mut journal = crate::undo::plan_revert_preserving(&mut plan, &kept_wallpapers)?;
+    let alacritty_warning = profile::alacritty_apply_warning(&source, &rels);
+    if alacritty_warning.is_some() {
+        preserved_paths.extend(
+            [
+                crate::appearance::ALACRITTY_HOST,
+                crate::appearance::ALACRITTY_THEME,
+            ]
+            .map(paths::live_path),
+        );
+    }
+    let mut journal = crate::undo::plan_revert_preserving(&mut plan, &preserved_paths)?;
     if !keep_wallpaper {
         old_layout = plan.text(&paths::live_path(crate::wallpaper::APPLETSRC_REL))?;
     }
@@ -190,6 +201,7 @@ fn build_impl(args: &Value, include_text_diff: bool) -> Result<Value> {
         old_layout.as_deref(),
         &mut plan,
     )?;
+    crate::extras::plan_libadwaita_palette(&mut plan, &source, &rels)?;
     if args["without_sync"] != true {
         if let Some(package) = &package {
             crate::app_sync::plan_apps(&source, package, &mut plan)?;
@@ -320,7 +332,7 @@ fn build_impl(args: &Value, include_text_diff: bool) -> Result<Value> {
     let canonical = json!({"name":name,"source_digest":source_digest,"components":selection,"keep_wallpaper":requested_keep,"wallpaper_selection":wallpaper_selection,"without_sync":args["without_sync"].as_bool().unwrap_or(false),"inputs":plan.inputs,"changes":fingerprints,"runtime_state":runtime_state,"runtime_changes":runtime_changes,"missing":missing,"dependencies":dependencies,"actions":actions,"kept":kept});
     let token = hash(&serde_json::to_vec(&canonical)?);
     Ok(
-        json!({"name":name,"token":token,"source_digest":source_digest,"keep_wallpaper":requested_keep,"wallpaper_selection":wallpaper_selection,"without_sync":args["without_sync"].as_bool().unwrap_or(false),"components":selection,"files":files,"file_count":files.len(),"missing":missing,"dependencies":dependencies,"actions":actions,"kept_fields":kept,"runtime_changes":runtime_changes,"restart_plasma":true,"preserves_personal_settings":true,"custom_components":custom_components}),
+        json!({"name":name,"token":token,"source_digest":source_digest,"keep_wallpaper":requested_keep,"wallpaper_selection":wallpaper_selection,"without_sync":args["without_sync"].as_bool().unwrap_or(false),"components":selection,"files":files,"file_count":files.len(),"missing":missing,"warnings":alacritty_warning.into_iter().collect::<Vec<_>>(),"dependencies":dependencies,"actions":actions,"kept_fields":kept,"runtime_changes":runtime_changes,"restart_plasma":true,"preserves_personal_settings":true,"custom_components":custom_components}),
     )
 }
 

@@ -17,9 +17,9 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::field::set_ini_text;
 use crate::palette::{ansi16, kde_roles, Palette};
@@ -338,8 +338,10 @@ pub(crate) fn cava_palette_text(existing: &str, p: &Palette) -> String {
     text
 }
 
+pub const GTK4_HOST: &str = ".config/gtk-4.0/gtk.css";
 pub const GTK4_CSS: &str = ".config/gtk-4.0/kolira.css";
-const GTK4_IMPORT: &str = "@import 'kolira.css';";
+pub const GTK3_CSS: &str = ".config/gtk-3.0/kolira.css";
+const GTK_IMPORT: &str = "@import 'kolira.css';";
 
 fn css_color(c: crate::palette::Rgb, alpha: f64) -> String {
     if alpha >= 1.0 {
@@ -394,12 +396,10 @@ pub fn gtk4_css(p: &Palette, opacity: f64) -> String {
     out
 }
 
-pub const GTK3_CSS: &str = ".config/gtk-3.0/kolira.css";
-
 /// GTK 3 themes paint backgrounds with literal colours (no shared variable to
 /// override), so translucency needs rules that win over the theme's:
 /// `.background` (windows) and `.view` (lists, text areas). Opaque (1.0)
-/// writes no rules at all — the GTK theme keeps its own look.
+/// writes no rules — the GTK theme keeps its own look.
 pub fn gtk3_css(p: &Palette, opacity: f64) -> String {
     let o = opacity.clamp(0.3, 1.0);
     let mut out = format!(
@@ -427,27 +427,91 @@ pub fn gtk3_css(p: &Palette, opacity: f64) -> String {
 /// Write the GTK 4 (libadwaita) and GTK 3 colour files and import each from
 /// its `gtk.css`. Returns the GTK 4 file.
 pub fn gtk_apply_palette(p: &Palette, opacity: f64) -> Result<PathBuf> {
+    let mut changes = Vec::new();
     for (rel, css) in [
         (GTK4_CSS, gtk4_css(p, opacity)),
         (GTK3_CSS, gtk3_css(p, opacity)),
     ] {
-        let path = home_dir().join(rel);
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&path, css)?;
+        let path = crate::paths::live_path(rel);
         let host = path.with_file_name("gtk.css");
-        let text = fs::read_to_string(&host).unwrap_or_default();
-        if !text.lines().any(|l| l.trim() == GTK4_IMPORT) {
-            let sep = if text.is_empty() || text.ends_with('\n') {
-                ""
-            } else {
-                "\n"
-            };
-            fs::write(&host, format!("{text}{sep}{GTK4_IMPORT}\n"))?;
+        let text = crate::paths::read_optional_text(&host)?.unwrap_or_default();
+        let updated = gtk_import(&text, true);
+        changes.push((path, css));
+        if updated != text {
+            changes.push((host, updated));
         }
     }
-    Ok(home_dir().join(GTK4_CSS))
+    let destinations = changes
+        .into_iter()
+        .map(|(path, text)| {
+            // Preserve existing symlinks, as the previous direct write did.
+            let destination = if path.is_symlink() {
+                path.canonicalize()
+                    .with_context(|| format!("Cannot resolve {}", path.display()))?
+            } else {
+                path
+            };
+            Ok((destination, text))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (path, text) in destinations {
+        crate::gui_api::write_bytes(&path, text.as_bytes(), None)?;
+    }
+    Ok(crate::paths::live_path(GTK4_CSS))
+}
+
+/// Complete GTK 4 snapshot application after ordinary file restoration.
+/// An explicitly saved stylesheet already restored by the file plan wins.
+pub(crate) fn plan_libadwaita_palette(
+    plan: &mut crate::change_plan::Plan,
+    source: &Path,
+    selected: &[String],
+) -> Result<()> {
+    if !selected
+        .iter()
+        .any(|rel| Path::new(GTK4_CSS).starts_with(rel))
+    {
+        return Ok(());
+    }
+    let explicit = crate::profile::theme_file(source, GTK4_CSS).is_file();
+    let palette = if !explicit && source.join("theme.json").is_file() {
+        crate::theme::load(source)?.palette
+    } else {
+        None
+    };
+    let css_path = crate::paths::live_path(GTK4_CSS);
+    let host_path = crate::paths::live_path(GTK4_HOST);
+    let enabled = explicit || palette.is_some();
+    if let Some(palette) = palette {
+        plan.write_text(&css_path, gtk4_css(&palette, 1.0), "libadwaita_palette")?;
+    } else if !explicit {
+        plan.remove(&css_path, "libadwaita_palette_reset")?;
+    }
+    let host = plan.text(&host_path)?.unwrap_or_default();
+    let updated = gtk_import(&host, enabled);
+    if updated != host {
+        plan.write_text(&host_path, updated, "libadwaita_palette")?;
+    }
+    Ok(())
+}
+
+/// Keep Kolira's GTK palette import unique and last in the host stylesheet.
+pub fn gtk_import(text: &str, enabled: bool) -> String {
+    let mut updated = crate::appearance::remove_css_imports(text, |path| path == "kolira.css");
+    if enabled {
+        // A merged GTK stylesheet has personal rules after the theme. CSS
+        // imports belong in the preamble, before either set of rules.
+        if let Some(index) = updated.find("/* BEGIN Kolira GTK rules */\n") {
+            updated.insert_str(index, &format!("{GTK_IMPORT}\n"));
+            return updated;
+        }
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(GTK_IMPORT);
+        updated.push('\n');
+    }
+    updated
 }
 
 /// cava re-reads its config on SIGUSR1.
@@ -645,6 +709,22 @@ pub fn gtk_colors_with_palette(existing: &str, p: &Palette) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gtk_import_preserves_other_rules_and_is_idempotent() {
+        let baseline = concat!(
+            "@import url('colors.css');\n",
+            "/* an example:\n@import 'kolira.css';\n*/\n",
+            "window { color: red; }\n",
+        );
+        let mixed = format!(
+            "@import \"kolira.css\";\n{baseline}@import url( 'kolira.css' );\n@import url(kolira.css);"
+        );
+        assert_eq!(gtk_import(&mixed, false), baseline);
+        let once = gtk_import(&mixed, true);
+        assert_eq!(once, format!("{baseline}{GTK_IMPORT}\n"));
+        assert_eq!(gtk_import(&once, true), once);
+    }
 
     #[test]
     fn omp_swaps_only_the_config_path() {

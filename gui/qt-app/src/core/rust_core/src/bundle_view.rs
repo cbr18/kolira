@@ -396,6 +396,7 @@ pub fn live_matches(args: &Value) -> Result<Value> {
                 old_layout.as_deref(),
                 &mut plan,
             )?;
+            crate::extras::plan_libadwaita_palette(&mut plan, &dir, &tracked)?;
             crate::app_sync::plan_apps(&dir, &package, &mut plan)?;
             let marker = paths::active_file();
             let policies: BTreeMap<_, _> = tracked

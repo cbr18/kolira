@@ -536,6 +536,7 @@ fn capture_derived(target: &Path, rel_paths: &[String]) -> Result<()> {
 /// into the include files (the way ricers keep themes apart from config).
 /// The host is backed up to `backups/pre-split-<app>-…` first.
 pub(crate) fn split_live_hosts(rel_paths: &[String]) -> Result<()> {
+    let mut splits = Vec::new();
     for (host, include) in [
         (appearance::KITTY_HOST, appearance::KITTY_THEME),
         (appearance::ALACRITTY_HOST, appearance::ALACRITTY_THEME),
@@ -544,12 +545,25 @@ pub(crate) fn split_live_hosts(rel_paths: &[String]) -> Result<()> {
             continue;
         }
         let host_path = live_path(host);
-        let Ok(text) = fs::read_to_string(&host_path) else {
+        let Some(text) = crate::paths::read_optional_text(&host_path)? else {
             continue;
         };
         let Some((_, look)) = appearance::include_from_host(host, &text)? else {
             continue;
         };
+        let include_path = live_path(include);
+        let existing = crate::paths::read_optional_text(&include_path)?.unwrap_or_default();
+        // Lines from the host come last: they are what the user saw.
+        let merged = merge_host_look(host, &existing, &look)
+            .with_context(|| format!("Cannot merge {}", include_path.display()))?;
+        let updated_host = if host == appearance::KITTY_HOST {
+            appearance::kitty_host(&text)
+        } else {
+            appearance::alacritty_host(&text)?
+        };
+        splits.push((host, include, host_path, include_path, merged, updated_host));
+    }
+    for (host, include, host_path, include_path, merged, updated_host) in splits {
         let backups = backups_dir();
         fs::create_dir_all(&backups)?;
         let app = if host == appearance::KITTY_HOST {
@@ -559,12 +573,8 @@ pub(crate) fn split_live_hosts(rel_paths: &[String]) -> Result<()> {
         };
         let backup = unique_dir(&backups, &format!("pre-split-{app}"))?;
         copy_tracked_into(&backup, &[host.to_string(), include.to_string()])?;
-        let include_path = live_path(include);
-        let existing = fs::read_to_string(&include_path).unwrap_or_default();
-        // Lines from the host come last: they are what the user saw.
-        let merged = merge_host_look(host, &existing, &look)?;
         write_text(&include_path, &merged)?;
-        write_text(&host_path, &appearance::applied(host, "", Some(&text))?)?;
+        write_text(&host_path, &updated_host)?;
     }
     Ok(())
 }
@@ -604,7 +614,7 @@ fn capture_unsplit_terminal_look(target: &Path, rel_paths: &[String]) -> Result<
 
 /// `base` with every value of `over` set on top (tables merged key by key).
 fn merge_toml(base: &str, over: &str) -> Result<String> {
-    let mut doc: toml_edit::DocumentMut = base.parse().unwrap_or_default();
+    let mut doc: toml_edit::DocumentMut = base.parse()?;
     let over: toml_edit::DocumentMut = over.parse()?;
     fn merge(into: &mut toml_edit::Table, from: &toml_edit::Table) {
         for (k, v) in from.iter() {
@@ -1474,6 +1484,54 @@ fn terminal_baseline(host: &str, host_text: &str, include_text: &str) -> Result<
     }
 }
 
+pub(crate) fn alacritty_apply_warning(source: &Path, rels: &[String]) -> Option<String> {
+    let host = appearance::ALACRITTY_HOST;
+    let include = appearance::ALACRITTY_THEME;
+    if !rels.iter().any(|rel| rel == host || rel == include)
+        || !(theme_file(source, host).is_file() || theme_file(source, include).is_file())
+    {
+        return None;
+    }
+    let check = || -> Result<()> {
+        if let Some(text) = crate::paths::read_optional_text(&live_path(host))? {
+            appearance::alacritty_host(&appearance::repair_alacritty_import(&text)?)?;
+        }
+        if let Some(text) = crate::paths::read_optional_text(&live_path(include))? {
+            text.parse::<toml_edit::DocumentMut>()
+                .context("kolira.toml is not valid TOML")?;
+        }
+        Ok(())
+    };
+    check()
+        .err()
+        .map(|error| format!("Alacritty skipped: {error:#}"))
+}
+
+fn zen_stylesheet_paths<'a>(
+    source: &'a Path,
+    rels: &'a [String],
+) -> impl Iterator<Item = (PathBuf, &'static str)> + 'a {
+    let target = crate::theme::load(source).is_ok_and(|package| {
+        package.zen_gradient.is_some()
+            || (package.palette.is_some() && package.app_targets.iter().any(|app| app == "zen"))
+    });
+    rels.iter()
+        .filter_map(move |rel| {
+            (crate::browser_appearance::is_zen(rel)
+                && (target || theme_file(source, rel).is_file()))
+            .then(|| rel.strip_suffix("/user.js"))
+            .flatten()
+        })
+        .flat_map(|profile| {
+            [
+                ("userChrome.css", "zen-userChrome.css"),
+                ("userContent.css", "zen-userContent.css"),
+            ]
+            .into_iter()
+            .map(move |(host, imported)| (live_path(profile).join("chrome").join(host), imported))
+        })
+}
+
 pub(crate) fn plan_restore(
     profile: &str,
     source: &Path,
@@ -1493,14 +1551,23 @@ pub(crate) fn plan_restore(
 
     // The caller has already planned restoration of the prior theme here.
     // Read both files before splitting the host or replacing its include.
+    let skip_alacritty = alacritty_apply_warning(source, rel_paths).is_some();
     let mut terminal_baselines = std::collections::BTreeMap::new();
     for (host, include) in appearance::TERMINAL_CONFIGS {
+        if skip_alacritty && host == appearance::ALACRITTY_HOST {
+            continue;
+        }
         if rel_paths.iter().any(|rel| rel == host)
             && rel_paths.iter().any(|rel| rel == include)
             && (theme_file(source, include).is_file() || theme_file(source, host).is_file())
         {
             let mut baseline = plan.text(&live_path(include))?.unwrap_or_default();
             if let Some(host_text) = plan.text(&live_path(host))? {
+                let host_text = if host == appearance::ALACRITTY_HOST {
+                    appearance::repair_alacritty_import(&host_text)?
+                } else {
+                    host_text.into()
+                };
                 baseline = terminal_baseline(host, &host_text, &baseline)?;
             }
             terminal_baselines.insert(include, baseline);
@@ -1509,7 +1576,13 @@ pub(crate) fn plan_restore(
 
     let obsidian = obsidian_overrides(source)?;
     for rel in rel_paths {
-        if appearance::is_preserved(rel) {
+        if appearance::is_preserved(rel)
+            || (skip_alacritty
+                && matches!(
+                    rel.as_str(),
+                    appearance::ALACRITTY_HOST | appearance::ALACRITTY_THEME
+                ))
+        {
             continue;
         }
         if crate::obsidian::is_appearance(rel) && crate::obsidian::snapshot_rel(rel).is_some() {
@@ -1521,6 +1594,20 @@ pub(crate) fn plan_restore(
         }
         let src = theme_file(source, rel);
         let dst = live_path(rel);
+        if matches!(
+            rel.as_str(),
+            ".config/gtk-3.0/gtk.css" | crate::extras::GTK4_HOST
+        ) {
+            if let Some(live) = plan.text(&dst)? {
+                let snapshot = plan.text(&src)?;
+                if let Some(updated) =
+                    appearance::gtk_without_noctalia(rel, &live, snapshot.as_deref())
+                {
+                    plan.write_text(&dst, updated, "noctalia_import")?;
+                    continue;
+                }
+            }
+        }
         match appearance::policy(rel) {
             appearance::Policy::BrowserHost => {}
             appearance::Policy::OmpHost => {
@@ -1577,6 +1664,13 @@ pub(crate) fn plan_restore(
                     && (plan.is_file(&dst)? || which::which(app).is_ok())
                 {
                     let live = plan.text(&dst)?;
+                    let live = if rel == appearance::ALACRITTY_HOST {
+                        live.as_deref()
+                            .map(appearance::repair_alacritty_import)
+                            .transpose()?
+                    } else {
+                        live.as_deref().map(Into::into)
+                    };
                     plan.write_text(
                         &dst,
                         appearance::applied(rel, "", live.as_deref())?,
@@ -1642,7 +1736,22 @@ pub(crate) fn plan_restore(
                     }
                     Some(theme_text) => {
                         let live = plan.text(&dst)?;
-                        let merged = appearance::applied(rel, &theme_text, live.as_deref())?;
+                        let merged = if crate::discord::is_settings(rel)
+                            && crate::discord::selects_only_kolira(&theme_text)
+                        {
+                            let dir = dst
+                                .parent()
+                                .and_then(Path::parent)
+                                .context("Discord directory")?;
+                            let settings = appearance::jsonc_overlay(
+                                &theme_text,
+                                live.as_deref().unwrap_or_default(),
+                                &["transparent"],
+                            );
+                            crate::discord::enable_after_noctalia(plan, dir, &settings)?
+                        } else {
+                            appearance::applied(rel, &theme_text, live.as_deref())?
+                        };
                         if crate::browser_appearance::is_zen(rel)
                             && rel.ends_with("/user.js")
                             && merged == live.as_deref().unwrap_or_default()
@@ -1661,6 +1770,18 @@ pub(crate) fn plan_restore(
                         format!("Failed to restore {} -> {}", src.display(), dst.display())
                     })?,
                 }
+            }
+        }
+    }
+    for (stylesheet, imported) in zen_stylesheet_paths(source, rel_paths) {
+        if let crate::change_plan::Entry::File { bytes, .. } = plan.get(&stylesheet)? {
+            let text = String::from_utf8(bytes)?;
+            let path = crate::paths::cache_home()
+                .join("noctalia/zen-browser")
+                .join(imported);
+            let updated = appearance::remove_css_imports(&text, |target| Path::new(target) == path);
+            if updated != text {
+                plan.write_text(&stylesheet, updated, "noctalia_import")?;
             }
         }
     }
@@ -1979,6 +2100,7 @@ fn apply_with_paths_keeping_inner(
         roots.push(crate::paths::data_home().join("konsole"));
     }
     roots.extend(app_paths.iter().cloned());
+    roots.extend(zen_stylesheet_paths(&prepared, rel_paths).map(|(path, _)| path));
     crate::preview::verify_before_write(&prepared)?;
     crate::operation::prepare(&backup, roots)?;
     let dir = prepared;
@@ -2002,6 +2124,7 @@ fn apply_with_paths_keeping_inner(
     if apps.is_some() {
         journal_rels.push(".local/share/konsole".into());
     }
+    app_paths.extend(zen_stylesheet_paths(&dir, rel_paths).map(|(path, _)| path));
     journal_rels.extend(app_paths.iter().map(|path| {
         path.strip_prefix(crate::paths::config_home())
             .ok()
@@ -2020,14 +2143,19 @@ fn apply_with_paths_keeping_inner(
     }));
     let kept = live_values(keep_fields);
     crate::paths::log_step("undoing the previous theme");
-    let kept_wallpapers: Vec<PathBuf> = if keep_wallpaper {
+    let mut preserved_paths: Vec<PathBuf> = if keep_wallpaper {
         crate::wallpaper::manager::live_references()?
     } else {
         Vec::new()
     };
     let cava_before = fs::read(crate::paths::live_path(crate::extras::CAVA)).ok();
     let pywalfox_before = fs::read(crate::paths::cache_home().join("wal/colors.json")).ok();
-    let journal = crate::undo::revert_preserving(&kept_wallpapers)?;
+    if let Some(warning) = alacritty_apply_warning(&dir, rel_paths) {
+        eprintln!("{warning}");
+        preserved_paths
+            .extend([appearance::ALACRITTY_HOST, appearance::ALACRITTY_THEME].map(live_path));
+    }
+    let journal = crate::undo::revert_preserving(&preserved_paths)?;
     if !keep_wallpaper {
         live_appletsrc = fs::read_to_string(&appletsrc).ok();
     }
@@ -2055,6 +2183,7 @@ fn apply_with_paths_keeping_inner(
                 live_appletsrc.as_deref(),
                 &mut post,
             )?;
+            crate::extras::plan_libadwaita_palette(&mut post, &dir, rel_paths)?;
             post.commit()?;
             if theme_file(&dir, GTK3_SETTINGS).is_file() {
                 // From the live file: it holds what was really applied, a theme
@@ -2097,22 +2226,14 @@ fn apply_with_paths_keeping_inner(
             wallpaper_selection.apply(profile, &dir)?;
             crate::paths::log_step("syncing apps after wallpaper");
             run_custom_reload_hooks(rel_paths);
-            // Zen gradient: patch zen-sessions.jsonlz4 after the theme is
-            // applied. If Zen is running the patch is deferred to a child
-            // process that waits for Zen to exit. The palette is read from
-            // the profile directory (not the live location, which may not
-            // have been updated yet for appearance-only themes).
             if rel_paths
                 .iter()
-                .any(|p| crate::browser_appearance::is_zen(p))
+                .any(|path| crate::browser_appearance::is_zen(path))
             {
-                let palette =
-                    crate::palette::load(&dir.join(crate::palette::LIVE_PALETTE_REL)).ok();
-                if let Err(e) =
-                    crate::zen::apply_zen_gradient_with_palette(profile, palette.as_ref())
-                {
-                    eprintln!("Warning: could not apply Zen gradient: {e}");
-                }
+                let package = crate::theme::is_package(&dir)
+                    .then(|| crate::theme::load(&dir))
+                    .transpose()?;
+                crate::zen::stage_gradient(&dir, package.as_ref());
             }
             if let Some(package) = apps {
                 let mut plan = crate::change_plan::Plan::default();
@@ -2464,6 +2585,12 @@ pub(crate) fn restore_appearance_point(
     let appletsrc = live_path(APPLETSRC_REL);
     let old_layout = plan.text(&appletsrc)?;
     plan_restore(id, source, &rels, &mut plan)?;
+    // A manual point records the original GTK files and their absence.
+    for rel in [crate::extras::GTK4_HOST, crate::extras::GTK4_CSS] {
+        if !theme_file(source, rel).exists() {
+            plan.remove(&live_path(rel), "restore_point")?;
+        }
+    }
     // Keep desktop icon positions and screen metadata when restoring appearance.
     if let (Some(live), Some(restored)) = (&old_layout, plan.text(&appletsrc)?) {
         plan.write_text(

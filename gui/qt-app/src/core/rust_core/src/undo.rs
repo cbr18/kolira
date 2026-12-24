@@ -367,6 +367,9 @@ pub(crate) fn plan_revert_preserving(plan: &mut Plan, preserved: &[PathBuf]) -> 
     let journal = plan_revert_inner(plan)?;
     for (hosts, include, original) in dependencies {
         let path = live_path(include);
+        if preserved.contains(&path) {
+            continue;
+        }
         if matches!(plan.get(&path)?, Entry::Missing) && !matches!(original, Entry::Missing) {
             let name = Path::new(include)
                 .file_name()
@@ -391,8 +394,8 @@ pub(crate) fn plan_revert_preserving(plan: &mut Plan, preserved: &[PathBuf]) -> 
     for (path, value) in kept {
         if !matches!(value, Entry::Missing) {
             plan.ensure_parent(&path)?;
-            plan.put(&path, value, "keep_wallpaper")?;
         }
+        plan.put(&path, value, "preserve_live")?;
     }
     Ok(journal)
 }

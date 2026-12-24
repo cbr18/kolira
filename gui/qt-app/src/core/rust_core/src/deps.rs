@@ -154,6 +154,32 @@ pub fn locate(kind: &str, name: &str) -> Option<PathBuf> {
     locate_all(kind, name).into_iter().next()
 }
 
+/// Resolve local icon inheritance for registry and audit reads. Manifest entries
+/// retain their sources and priority, including explicitly required parents.
+pub(crate) fn registry_dependencies(dir: &Path) -> anyhow::Result<Vec<Dependency>> {
+    let package = crate::theme::load(dir)?;
+    let mut dependencies = package.dependencies;
+    let roots = match package.values.get("icon_theme").and_then(|v| v.as_str()) {
+        Some(name) => vec![name.to_owned()],
+        None => dependencies
+            .iter()
+            .filter(|d| d.kind == "icons" && !d.optional)
+            .map(|d| d.name.clone())
+            .collect(),
+    };
+    for name in roots {
+        if builtin("icons", &name) {
+            continue;
+        }
+        for (_, parent) in icon_fallbacks(&name, Some(dir)) {
+            if !dependencies.iter().any(|d| d.kind == parent.kind && d.name == parent.name) {
+                dependencies.push(parent);
+            }
+        }
+    }
+    Ok(dependencies)
+}
+
 /// Read inherited icon themes from the effective index, without querying a store.
 /// Keep the immediate parent names so the dependency page can explain each match.
 pub(crate) fn icon_fallbacks(theme: &str, snapshot: Option<&Path>) -> Vec<(String, Dependency)> {

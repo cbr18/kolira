@@ -850,14 +850,15 @@ pub fn apply(p: &Palette, targets: &[String], options: &ApplyOptions) -> Result<
             // only gains the import (Alacritty reloads both by itself).
             crate::profile::split_live_hosts(&[crate::appearance::ALACRITTY_HOST.to_string()])?;
             let host_text = std::fs::read_to_string(&host)?;
-            write_atomic(&host, &crate::appearance::alacritty_host(&host_text)?)?;
+            let updated_host = crate::appearance::alacritty_host(&host_text)?;
             let path = crate::paths::live_path(crate::appearance::ALACRITTY_THEME);
-            let existing = std::fs::read_to_string(&path).unwrap_or_default();
+            let existing = crate::paths::read_optional_text(&path)?.unwrap_or_default();
             let updated = alacritty_with_palette(&existing, p)?;
             if path.is_file() {
                 backup(&path, &stamp)?;
             }
             write_atomic(&path, &updated)?;
+            write_atomic(&host, &updated_host)?;
             report.push(format!("alacritty: {}", path.display()));
         } else {
             report.push(format!("alacritty: skipped, {} not found", host.display()));

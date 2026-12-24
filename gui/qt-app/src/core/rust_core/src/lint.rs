@@ -280,7 +280,8 @@ fn terminal_palettes(dir: &Path) -> Vec<TerminalPalette> {
             continue;
         };
         let value = |key: &str| {
-            text.lines().find_map(|l| {
+            // Kitty applies the last assignment, including generated palette overrides.
+            text.lines().rev().find_map(|l| {
                 let mut it = l.split_whitespace();
                 (it.next() == Some(key))
                     .then(|| it.next().and_then(parse_color))
@@ -692,6 +693,19 @@ mod tests {
         assert!(warnings[1]
             .message
             .starts_with("[Colors:View] ForegroundNormal"));
+    }
+
+    #[test]
+    fn kitty_lint_checks_the_effective_palette() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(".config/kitty/kolira.conf");
+        for (first, last, count) in [("252525", "bbbbbb", 0), ("bbbbbb", "252525", 1)] {
+            write(
+                &file,
+                &format!("background #252525\ncolor8 #{first}\ncolor8 #{last}\n"),
+            );
+            assert_eq!(lint_package(tmp.path(), &package(&[]), &[]).len(), count);
+        }
     }
 
     #[test]

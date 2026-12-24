@@ -716,3 +716,135 @@ fn directory_alias_cannot_redirect_theme_writes_into_another_resource() {
     assert!(h.path(".local/share/icons/Incoming").is_symlink());
     assert!(!h.path(".config/kolira/backups").exists());
 }
+
+#[test]
+fn gtk4_apply_respects_selection_explicit_css_and_palette_fallback() {
+    use kolira_core::extras::{GTK4_CSS, GTK4_HOST};
+
+    let h = Home::new();
+    h.theme("legacy-gtk", false);
+    h.write(
+        ".config/kolira/themes/legacy-gtk/.config/kitty/kolira.conf",
+        "background #202020\n",
+    );
+    let selected = || {
+        h.rpc(
+            "profile.preview",
+            json!({"name":"legacy-gtk","components":["kitty"]}),
+        )
+    };
+    for live_exists in [false, true] {
+        if live_exists {
+            h.write(GTK4_HOST, "@import url(\"kolira.css\");\n");
+            h.write(GTK4_CSS, "button { color: red; }\n");
+        }
+        let original = fs::read(h.path(GTK4_HOST)).ok();
+        let original_css = fs::read(h.path(GTK4_CSS)).ok();
+        let report = selected();
+        assert!(!report["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|file| { file["path"].as_str().unwrap().contains(".config/gtk-4.0") }));
+        assert!(!report["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|action| action["id"] == "nautilus"));
+        h.apply_reviewed(&report);
+        assert_eq!(fs::read(h.path(GTK4_HOST)).ok(), original);
+        assert_eq!(fs::read(h.path(GTK4_CSS)).ok(), original_css);
+    }
+
+    let themed_css =
+        "@define-color window_bg_color alpha(#123456, 0.60);\nbutton { color: blue; }\n";
+    let palette = serde_json::json!({
+        "name":"test","author":"test","variant":"dark","base":["#000000","#111111","#222222","#333333","#444444","#555555","#666666","#777777","#888888","#999999","#aaaaaa","#bbbbbb","#cccccc","#dddddd","#eeeeee","#ffffff"],"accent":"#abcdef"
+    });
+    for name in ["explicit", "generated"] {
+        h.write(
+            &format!(".config/kolira/themes/{name}/theme.json"),
+            &json!({"schema":"kolira/theme@2","name":name,"palette":palette}).to_string(),
+        );
+    }
+    h.write(
+        &format!(".config/kolira/themes/explicit/{GTK4_CSS}"),
+        themed_css,
+    );
+    h.write(
+        &format!(".config/kolira/themes/explicit/{GTK4_HOST}"),
+        "@import url(\"kolira.css\");\n",
+    );
+    for name in ["explicit", "generated", "next"] {
+        let report = h.preview(name, false);
+        h.apply_reviewed(&report);
+        h.assert_files(&report);
+        match name {
+            "explicit" => assert_eq!(fs::read_to_string(h.path(GTK4_CSS)).unwrap(), themed_css),
+            "generated" => assert!(fs::read_to_string(h.path(GTK4_CSS))
+                .unwrap()
+                .contains("@define-color window_bg_color")),
+            _ => assert!(!h.path(GTK4_CSS).exists()),
+        }
+    }
+}
+
+#[test]
+fn manual_points_restore_gtk4_stylesheets_and_their_absence() {
+    use kolira_core::extras::{GTK4_CSS, GTK4_HOST};
+
+    let h = Home::new();
+    let empty = h.rpc("restore_point.create", json!({"name":"Before GTK CSS"}));
+    let host = "button { padding: 5px; }\n@import url(\"kolira.css\");\n";
+    let css = "@define-color window_bg_color alpha(#123456, 0.60);\n";
+    h.write(GTK4_HOST, host);
+    h.write(GTK4_CSS, css);
+    let saved = h.rpc("restore_point.create", json!({"name":"Custom GTK CSS"}));
+    h.write(GTK4_HOST, "button { padding: 2px; }\n");
+
+    for (point, expected) in [(saved, Some((host, css))), (empty, None)] {
+        h.rpc(
+            "restore_point.restore",
+            json!({"id":point["id"],"confirmed":true}),
+        );
+        assert_eq!(
+            fs::read_to_string(h.path(GTK4_HOST)).ok().as_deref(),
+            expected.map(|item| item.0)
+        );
+        assert_eq!(
+            fs::read_to_string(h.path(GTK4_CSS)).ok().as_deref(),
+            expected.map(|item| item.1)
+        );
+    }
+}
+
+#[test]
+fn gtk4_palette_save_and_apply_share_the_xdg_config_root() {
+    use kolira_core::extras::{GTK4_CSS, GTK4_HOST};
+
+    let h = Home::new();
+    let config = h.path("settings");
+    let cli = |args: &[&str]| {
+        let output = h
+            .command(args)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    };
+    cli(&["palette", "import", "gallery:nord"]);
+    cli(&["palette", "apply", "--targets=gtk", "--gtk-opacity=0.6"]);
+    let relative_css = GTK4_CSS.strip_prefix(".config/").unwrap();
+    let relative_host = GTK4_HOST.strip_prefix(".config/").unwrap();
+    let css = config.join(relative_css);
+    let original = fs::read(&css).unwrap();
+    assert!(String::from_utf8_lossy(&original).contains(", 0.60);"));
+    assert!(!h.path(GTK4_CSS).exists());
+    assert!(!h.path(GTK4_HOST).exists());
+
+    cli(&["save", "translucent-gtk", "--no-wallpaper"]);
+    fs::write(&css, "button { color: red; }\n").unwrap();
+    cli(&["apply", "translucent-gtk", "--without-dependencies"]);
+    assert_eq!(fs::read(css).unwrap(), original);
+    assert!(config.join(relative_host).is_file());
+}

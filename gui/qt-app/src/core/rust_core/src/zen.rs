@@ -5,24 +5,26 @@
 //! little-endian uncompressed size + a single raw LZ4 block). The space named
 //! "Space" carries a `theme` object of type `gradient`.
 //!
-//! `apply_zen_gradient` patches that theme for the active colour profile:
-//!   * `sakura` / `sakura-*`  — two pinks, no texture
-//!   * `paper` / `Paper`      — light beige + grain texture
-//!   * `glass`                — left untouched (standard Zen gradient)
-//!   * others                 — two colours derived from the live palette
+//! A package can preserve the current gradient or provide its own settings.
+//! Packages with only a palette derive a gradient from it.
 //!
 //! Zen must be closed before the file is written: a running Zen holds the
 //! session in memory and overwrites the file on exit. When Zen is running the
 //! patch is deferred to a detached child process that waits for Zen to exit.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
 use crate::palette::{Palette, Variant};
-use crate::tracked_apps::zen_profile_dir;
+use crate::{gui_api, operation::MutationGuard, paths, tracked_apps};
 
 /// Magic header of a Mozilla LZ4 file.
 const MOZ_LZ4_MAGIC: &[u8; 8] = b"mozLz40\x00";
@@ -57,157 +59,113 @@ fn moz_lz4_compress(raw: &[u8]) -> Result<Vec<u8>> {
 // Path helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Absolute path to the Zen sessions file for the detected profile.
-pub fn zen_sessions_path() -> Option<PathBuf> {
-    let dir = zen_profile_dir()?;
-    let home = crate::paths::home_dir();
-    Some(home.join(".zen").join(dir).join("zen-sessions.jsonlz4"))
+fn zen_sessions_paths() -> Vec<PathBuf> {
+    tracked_apps::browser_profiles(true)
+        .iter()
+        .map(|profile| paths::live_path(profile).join("zen-sessions.jsonlz4"))
+        .filter(|path| path.is_file() && !path.is_symlink())
+        .collect()
 }
 
-/// True when a Zen process is currently running.
-fn zen_is_running() -> bool {
-    // The binary is `zen-browser` (wrapper) → `zen-bin` (actual process).
-    Command::new("pgrep")
-        .args(["-x", "zen-bin"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+fn zen_is_running() -> Result<bool> {
+    let mut command = Command::new("pgrep");
+    command
+        .args(["-x", "zen-bin|zen"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let status = paths::output_bounded_for(&mut command, Duration::from_secs(2))
+        .and_then(|(status, _)| status.code());
+    match status {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(anyhow!("Could not determine whether Zen is running")),
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Gradient definition
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// A gradient colour stop for the Zen theme.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct GradientStop {
-    /// RGB triple for the primary stop, or a hex string like `#ff80ab73` for
-    /// custom stops (the trailing two hex digits are the alpha channel).
-    colour: String,
-    is_primary: bool,
+/// Optional Zen appearance settings in theme.json.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Gradient {
+    Preserve,
+    Custom {
+        primary: [u8; 3],
+        secondary: String,
+        opacity: f64,
+        texture: Texture,
+        texture_intensity: f64,
+    },
 }
 
-/// Texture type + intensity for the Zen theme.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct Texture {
-    kind: String,
-    intensity: f64,
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Texture {
+    None,
+    Grain,
 }
 
-impl Texture {
-    fn none() -> Self {
-        Texture {
-            kind: "none".to_string(),
-            intensity: 0.0,
+impl Gradient {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if let Self::Custom {
+            secondary,
+            opacity,
+            texture_intensity,
+            ..
+        } = self
+        {
+            anyhow::ensure!(
+                secondary.strip_prefix('#').is_some_and(|hex| {
+                    hex.len() == 8 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                }),
+                "zen_gradient.secondary must be #RRGGBBAA"
+            );
+            anyhow::ensure!(
+                (0.0..=1.0).contains(opacity),
+                "zen_gradient.opacity must be between 0 and 1"
+            );
+            anyhow::ensure!(
+                (0.0..=1.0).contains(texture_intensity),
+                "zen_gradient.texture_intensity must be between 0 and 1"
+            );
         }
+        Ok(())
     }
-    fn grain() -> Self {
-        Texture {
-            kind: "grain".to_string(),
-            intensity: 0.125,
+}
+
+fn gradient_for_source(source: &Path, package: Option<&crate::theme::Package>) -> Gradient {
+    if let Some(gradient) = package.and_then(|package| package.zen_gradient.clone()) {
+        return gradient;
+    }
+    let legacy_palette;
+    let palette = match package.and_then(|package| package.palette.as_ref()) {
+        Some(palette) => Some(palette),
+        None => {
+            legacy_palette =
+                crate::palette::load(&source.join(crate::palette::LIVE_PALETTE_REL)).ok();
+            legacy_palette.as_ref()
         }
-    }
-}
-
-/// Full gradient spec for a profile.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct GradientSpec {
-    stops: Vec<GradientStop>,
-    opacity: f64,
-    texture: Texture,
-}
-
-/// Return the gradient spec for a named profile, or `None` to skip (glass).
-///
-/// Matching is case-insensitive and tolerant of common suffixes, so both
-/// `sakura`/`paper` and the deployed kolira names (`sakura-dream`, `Paper`)
-/// resolve to the same spec.
-fn spec_for_profile(profile: &str, palette: Option<&Palette>) -> Option<GradientSpec> {
-    let name = profile.to_lowercase();
-    let is = |needle: &str| {
-        name == needle || name.starts_with(&format!("{needle}-")) || name.starts_with(needle)
     };
-
-    match () {
-        // Glass: default transparent — neutral dark translucent, no texture.
-        _ if is("glass") => Some(GradientSpec {
-            stops: vec![
-                GradientStop {
-                    colour: "30,30,30".into(),
-                    is_primary: true,
-                },
-                GradientStop {
-                    colour: "#1e1e1e73".into(),
-                    is_primary: false,
-                },
-            ],
-            opacity: 0.4,
-            texture: Texture::none(),
-        }),
-
-        // Sakura: two pinks, no texture.
-        _ if is("sakura") => Some(GradientSpec {
-            stops: vec![
-                GradientStop {
-                    colour: "255,64,129".into(),
-                    is_primary: true,
-                }, // #FF4081
-                GradientStop {
-                    colour: "#FF80AB73".into(),
-                    is_primary: false,
-                }, // light pink ~45%
-            ],
-            opacity: 0.4,
-            texture: Texture::none(),
-        }),
-
-        // Paper: light beige + grain (paper/canvas feel).
-        _ if is("paper") => Some(GradientSpec {
-            stops: vec![
-                GradientStop {
-                    colour: "245,235,220".into(),
-                    is_primary: true,
-                }, // #F5EBDC
-                GradientStop {
-                    colour: "#E8D5B773".into(),
-                    is_primary: false,
-                }, // warm beige ~45%
-            ],
-            opacity: 0.4,
-            texture: Texture::grain(),
-        }),
-
-        // Any other profile: derive two colours from the live palette.
-        _ => palette.map(spec_from_palette),
-    }
+    palette
+        .map(gradient_from_palette)
+        .unwrap_or(Gradient::Preserve)
 }
 
-/// Build a two-stop gradient from a palette: the window background (base00) as
-/// the primary stop and the accent as a custom stop at ~45 % opacity. The
-/// texture is grain on light palettes (paper feel) and none on dark ones.
-fn spec_from_palette(p: &Palette) -> GradientSpec {
-    let bg = p.slot(0x00);
-    let accent = p.accent_rgb();
-    let accent_hex = format!("#{:02x}{:02x}{:02x}73", accent.0, accent.1, accent.2);
-    let texture = match p.variant {
-        Variant::Light => Texture::grain(),
-        Variant::Dark => Texture::none(),
+fn gradient_from_palette(palette: &Palette) -> Gradient {
+    let bg = palette.slot(0x00);
+    let accent = palette.accent_rgb();
+    let (texture, texture_intensity) = match palette.variant {
+        Variant::Light => (Texture::Grain, 0.125),
+        Variant::Dark => (Texture::None, 0.0),
     };
-    GradientSpec {
-        stops: vec![
-            GradientStop {
-                colour: format!("{},{},{}", bg.0, bg.1, bg.2),
-                is_primary: true,
-            },
-            GradientStop {
-                colour: accent_hex,
-                is_primary: false,
-            },
-        ],
+    Gradient::Custom {
+        primary: [bg.0, bg.1, bg.2],
+        secondary: format!("#{:02x}{:02x}{:02x}73", accent.0, accent.1, accent.2),
         opacity: 0.4,
         texture,
+        texture_intensity,
     }
 }
 
@@ -215,67 +173,62 @@ fn spec_from_palette(p: &Palette) -> GradientSpec {
 // JSON manipulation
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Find the first space whose theme is a gradient and return a mutable
-/// reference to it.
-fn find_gradient_theme_mut(root: &mut Value) -> Option<&mut Value> {
-    let spaces = root.get_mut("spaces")?.as_array_mut()?;
-    for space in spaces {
-        if let Some(theme) = space.get_mut("theme") {
-            if theme.get("type").and_then(|t| t.as_str()) == Some("gradient") {
-                return Some(theme);
-            }
-        }
+/// Apply only to the uniquely named default space, when it has a gradient.
+fn patch_gradient_json(root: &mut Value, gradient: &Gradient) -> bool {
+    let Gradient::Custom {
+        primary,
+        secondary,
+        opacity,
+        texture,
+        texture_intensity,
+    } = gradient
+    else {
+        return false;
+    };
+    let Some(spaces) = root.get_mut("spaces").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let mut matches = spaces.iter_mut().filter(|space| space["name"] == "Space");
+    let Some(space) = matches.next() else {
+        return false;
+    };
+    if matches.next().is_some() || space["theme"]["type"] != "gradient" {
+        return false;
     }
-    None
-}
-
-/// Rewrite the gradient theme in the parsed JSON to match `spec`.
-fn patch_gradient_json(root: &mut Value, spec: &GradientSpec) -> Result<()> {
-    let theme = find_gradient_theme_mut(root)
-        .ok_or_else(|| anyhow!("no gradient theme found in zen-sessions"))?;
-
-    let stops: Vec<Value> = spec
-        .stops
-        .iter()
-        .map(|s| {
-            if s.is_primary {
-                let rgb: Vec<u8> = s
-                    .colour
-                    .split(',')
-                    .filter_map(|part| part.trim().parse::<u8>().ok())
-                    .collect();
-                json!({
-                    "c": rgb,
-                    "isCustom": false,
-                    "algorithm": "floating",
-                    "isPrimary": true,
-                    "lightness": "91",
-                    "position": {"x": 131, "y": 205},
-                    "type": "explicit-lightness",
-                })
-            } else {
-                json!({
-                    "c": s.colour,
-                    "isCustom": true,
-                    "algorithm": "floating",
-                    "isPrimary": false,
-                    "lightness": "91",
-                    "position": null,
-                    "type": null,
-                })
-            }
-        })
-        .collect();
-
-    theme["gradientColors"] = Value::Array(stops);
-    theme["opacity"] = json!(spec.opacity);
-    theme["textureType"] = json!(spec.texture.kind);
-    theme["texture"] = json!(spec.texture.intensity);
-    Ok(())
+    let theme = &mut space["theme"];
+    let previous = theme.clone();
+    theme["gradientColors"] = json!([
+        {
+            "c": primary,
+            "isCustom": false,
+            "algorithm": "floating",
+            "isPrimary": true,
+            "lightness": "91",
+            "position": {"x": 131, "y": 205},
+            "type": "explicit-lightness",
+        },
+        {
+            "c": secondary,
+            "isCustom": true,
+            "algorithm": "floating",
+            "isPrimary": false,
+            "lightness": "91",
+            "position": null,
+            "type": null,
+        },
+    ]);
+    theme["opacity"] = json!(opacity);
+    theme["textureType"] = json!(texture);
+    theme["texture"] = json!(texture_intensity);
+    *theme != previous
 }
 
 /// Read the sessions file, patch the gradient, and write it back atomically.
-fn patch_sessions_file(path: &Path, spec: &GradientSpec) -> Result<()> {
+fn patch_sessions_file(
+    path: &Path,
+    spec: &Gradient,
+    before_write: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let compressed =
         std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let raw = moz_lz4_decompress(&compressed)
@@ -284,110 +237,188 @@ fn patch_sessions_file(path: &Path, spec: &GradientSpec) -> Result<()> {
     let mut root: Value = serde_json::from_slice(&raw)
         .with_context(|| format!("invalid JSON in {}", path.display()))?;
 
-    patch_gradient_json(&mut root, spec)?;
+    if !patch_gradient_json(&mut root, spec) {
+        return Ok(());
+    }
 
     let new_raw = serde_json::to_vec(&root)?;
     let new_compressed = moz_lz4_compress(&new_raw)?;
 
-    // Atomic write: temp file + rename, preserving permissions.
-    let tmp = path.with_extension("jsonlz4.tmp");
-    std::fs::write(&tmp, &new_compressed)?;
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(&tmp, meta.permissions());
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    before_write()?;
+    gui_api::write_bytes(path, &new_compressed, None)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public API
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Apply the Zen gradient for `profile`, reading the palette from the live
-/// location. Convenience wrapper around [`apply_zen_gradient_with_palette`].
-pub fn apply_zen_gradient(profile: &str) -> Result<bool> {
-    let palette = load_live_palette();
-    apply_zen_gradient_with_palette(profile, palette.as_ref())
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PendingGradient {
+    operation: String,
+    paths: Vec<PathBuf>,
+    gradient: Gradient,
 }
 
-/// Apply the Zen gradient for `profile` using the given palette (read from the
-/// profile directory by the caller). If Zen is running, a detached child
-/// process waits for it to exit and then patches the file; the function returns
-/// immediately. If Zen is not running the file is patched synchronously.
-///
-/// Returns `Ok(true)` when a patch was scheduled or applied, `Ok(false)` when
-/// the sessions file is missing or `KTM_THEME_NO_APPLY=1`.
-pub fn apply_zen_gradient_with_palette(profile: &str, palette: Option<&Palette>) -> Result<bool> {
-    if no_apply() {
-        return Ok(false);
-    }
+thread_local! {
+    static UPDATE: RefCell<Option<Gradient>> = const { RefCell::new(None) };
+}
 
-    let Some(spec) = spec_for_profile(profile, palette) else {
-        return Ok(false);
-    };
+fn pending_file() -> PathBuf {
+    paths::theme_root().join("zen-gradient-pending.json")
+}
 
-    let Some(path) = zen_sessions_path() else {
-        return Ok(false);
-    };
-    if !path.is_file() {
-        return Ok(false);
-    }
+pub(crate) fn discard_staged_gradient() {
+    UPDATE.with(|update| update.borrow_mut().take());
+}
 
-    if zen_is_running() {
-        spawn_deferred_patch(&path, &spec)?;
-        Ok(true)
-    } else {
-        patch_sessions_file(&path, &spec)?;
-        Ok(true)
+pub(crate) fn stage_gradient(source: &Path, package: Option<&crate::theme::Package>) {
+    UPDATE.with(|update| *update.borrow_mut() = Some(gradient_for_source(source, package)));
+}
+
+fn remove_pending() -> Result<()> {
+    match fs::remove_file(pending_file()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
-/// Load the live palette if it exists (best-effort).
-fn load_live_palette() -> Option<Palette> {
-    let path = crate::palette::live_palette_path();
-    crate::palette::load(&path).ok()
-}
-
-fn no_apply() -> bool {
-    std::env::var("KTM_THEME_NO_APPLY").as_deref() == Ok("1")
-}
-
-/// Spawn a detached child process that polls until Zen exits, then patches the
-/// sessions file. The child is reparented to init so it survives the parent.
-fn spawn_deferred_patch(path: &Path, spec: &GradientSpec) -> Result<()> {
-    let spec_json = serde_json::to_string(spec).context("failed to serialise gradient spec")?;
-    let path_str = path.to_string_lossy().to_string();
-
-    let exe = std::env::current_exe().context("cannot determine current executable")?;
-
-    Command::new(&exe)
-        .args(["__zen-deferred-patch", &path_str, &spec_json])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .context("failed to spawn deferred Zen patch process")?;
-
+pub(crate) fn finish_gradient(operation: &str, restore: bool) -> Result<()> {
+    let update = UPDATE.with(|update| update.borrow_mut().take());
+    if crate::field::no_apply() {
+        return Ok(());
+    }
+    if restore {
+        return remove_pending();
+    }
+    let Some(update) = update else { return Ok(()) };
+    remove_pending()?;
+    if matches!(update, Gradient::Preserve) {
+        return Ok(());
+    }
+    let paths = zen_sessions_paths();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    if !zen_is_running()? {
+        return patch_selected_sessions(&paths, &update);
+    }
+    gui_api::write_bytes(
+        &pending_file(),
+        &serde_json::to_vec(&PendingGradient {
+            operation: operation.into(),
+            paths,
+            gradient: update,
+        })?,
+        Some(0o600),
+    )?;
+    if let Err(error) = spawn_deferred_patch() {
+        remove_pending()?;
+        return Err(error);
+    }
     Ok(())
 }
 
-/// Wait for Zen to exit, then patch the sessions file. Called by the detached
-/// child process spawned in [`spawn_deferred_patch`].
-pub fn run_deferred_patch(path: &str, spec_json: &str) -> Result<()> {
-    // Poll every second until Zen is gone (max 10 minutes).
-    for _ in 0..600 {
-        if !zen_is_running() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
+fn patch_selected_sessions(paths: &[PathBuf], spec: &Gradient) -> Result<()> {
+    let valid = zen_sessions_paths();
+    for path in paths.iter().filter(|path| valid.contains(path)) {
+        patch_sessions_file(path, spec, || {
+            anyhow::ensure!(
+                !zen_is_running()?,
+                "Zen reopened before the gradient could be written"
+            );
+            Ok(())
+        })?;
     }
+    Ok(())
+}
 
-    // Small grace period so Zen can finish writing the file on exit.
-    std::thread::sleep(std::time::Duration::from_millis(500));
+fn spawn_deferred_patch() -> Result<()> {
+    let current = std::env::current_exe()?;
+    let sibling = current.with_file_name("kolira");
+    let exe = if sibling.is_file() {
+        sibling
+    } else {
+        which::which("kolira").context("Could not find the Kolira CLI for the Zen worker")?
+    };
+    Command::new(exe)
+        .arg("__zen-deferred-patch")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Failed to spawn deferred Zen patch process")?;
+    Ok(())
+}
 
-    let spec: GradientSpec =
-        serde_json::from_str(spec_json).context("invalid gradient spec JSON")?;
-    patch_sessions_file(Path::new(path), &spec)
+pub fn run_deferred_patch() -> Result<()> {
+    if crate::field::no_apply() {
+        return Ok(());
+    }
+    let mut worker = None;
+    let timeout = Duration::from_secs(600);
+    let mut deadline = Instant::now() + timeout;
+    let mut operation = String::new();
+    let mut closed = false;
+    loop {
+        if let Some(_guard) = MutationGuard::try_acquire()? {
+            if worker.is_none() {
+                let lock = fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .read(true)
+                    .write(true)
+                    .open(paths::theme_root().join("zen-gradient-worker.lock"))?;
+                match lock.try_lock() {
+                    Ok(()) => worker = Some(lock),
+                    Err(fs::TryLockError::WouldBlock) => return Ok(()),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            let pending = paths::read_optional_text(&pending_file())?;
+            if let Some(pending) = pending {
+                let pending: PendingGradient = serde_json::from_str(&pending)?;
+                if operation != pending.operation {
+                    operation = pending.operation.clone();
+                    deadline = Instant::now() + timeout;
+                    closed = false;
+                }
+                let running = zen_is_running();
+                if should_write_deferred(
+                    running.as_ref().ok().copied(),
+                    closed,
+                    Instant::now() >= deadline,
+                ) {
+                    pending.gradient.validate()?;
+                    remove_pending()?;
+                    let result = patch_selected_sessions(&pending.paths, &pending.gradient);
+                    drop(worker.take());
+                    return result;
+                }
+                if Instant::now() >= deadline || running.is_err() {
+                    remove_pending()?;
+                    drop(worker.take());
+                    running?;
+                    return Err(anyhow!("Timed out waiting for Zen to close"));
+                }
+                closed = !running?;
+            } else {
+                // Release ownership while holding the appearance lock so a
+                // concurrent submission cannot be missed by both workers.
+                drop(worker.take());
+                return Ok(());
+            }
+        } else if Instant::now() >= deadline {
+            return Err(anyhow!(
+                "Timed out waiting for another appearance operation"
+            ));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+fn should_write_deferred(running: Option<bool>, closed: bool, timed_out: bool) -> bool {
+    running == Some(false) && closed && !timed_out
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -434,54 +465,62 @@ mod tests {
         assert_eq!(decompressed, raw);
     }
 
-    #[test]
-    fn patch_sakura_gradient() {
-        let mut root = sample_sessions();
-        let spec = spec_for_profile("sakura", None).unwrap();
-        patch_gradient_json(&mut root, &spec).unwrap();
+    const GLASS: &str = include_str!("../../../../../../themes/glass/theme.json");
+    const PAPER: &str = include_str!("../../../../../../themes/Paper/theme.json");
+    const SAKURA: &str = include_str!("../../../../../../themes/sakura-dream/theme.json");
 
-        let theme = &root["spaces"][0]["theme"];
-        assert_eq!(theme["type"], "gradient");
-        let stops = theme["gradientColors"].as_array().unwrap();
-        assert_eq!(stops.len(), 2);
-        assert_eq!(stops[0]["c"][0], 255);
-        assert_eq!(stops[0]["c"][1], 64);
-        assert_eq!(stops[0]["c"][2], 129);
-        assert_eq!(stops[1]["c"], "#FF80AB73");
-        assert_eq!(theme["textureType"], "none");
-        assert_eq!(theme["texture"], 0.0);
+    #[test]
+    fn bundled_gradients_follow_package_and_keep_other_spaces() {
+        let source = tempfile::tempdir().unwrap();
+        for (manifest, primary, texture) in [
+            (SAKURA, [255, 64, 129], "none"),
+            (PAPER, [245, 235, 220], "grain"),
+        ] {
+            let mut package: crate::theme::Package = serde_json::from_str(manifest).unwrap();
+            package.name = "renamed-theme".into();
+            let gradient = gradient_for_source(source.path(), Some(&package));
+            let mut root = sample_sessions();
+            let mut personal = root["spaces"][0].clone();
+            personal["name"] = json!("Personal");
+            root["spaces"]
+                .as_array_mut()
+                .unwrap()
+                .insert(0, personal.clone());
+            assert!(patch_gradient_json(&mut root, &gradient));
+            assert_eq!(root["spaces"][0], personal);
+            assert_eq!(
+                root["spaces"][1]["theme"]["gradientColors"][0]["c"],
+                json!(primary)
+            );
+            assert_eq!(root["spaces"][1]["theme"]["textureType"], texture);
+            root["spaces"].as_array_mut().unwrap().remove(1);
+            let previous = root.clone();
+            assert!(!patch_gradient_json(&mut root, &gradient));
+            assert_eq!(root, previous);
+        }
     }
 
     #[test]
-    fn patch_paper_gradient() {
-        let mut root = sample_sessions();
-        let spec = spec_for_profile("paper", None).unwrap();
-        patch_gradient_json(&mut root, &spec).unwrap();
-
-        let theme = &root["spaces"][0]["theme"];
-        let stops = theme["gradientColors"].as_array().unwrap();
-        assert_eq!(stops.len(), 2);
-        assert_eq!(stops[0]["c"][0], 245);
-        assert_eq!(theme["textureType"], "grain");
-        assert_eq!(theme["texture"], 0.125);
+    fn glass_keeps_session_bytes_even_after_rename() {
+        let source = tempfile::tempdir().unwrap();
+        let mut package: crate::theme::Package = serde_json::from_str(GLASS).unwrap();
+        package.name = "renamed-theme".into();
+        let gradient = gradient_for_source(source.path(), Some(&package));
+        let path = source.path().join("zen-sessions.jsonlz4");
+        let raw = serde_json::to_vec(&sample_sessions()).unwrap();
+        let before = moz_lz4_compress(&raw).unwrap();
+        fs::write(&path, &before).unwrap();
+        patch_sessions_file(&path, &gradient, || Ok(())).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     #[test]
-    fn glass_has_default_transparent() {
-        let spec = spec_for_profile("glass", None).unwrap();
-        assert_eq!(spec.stops[0].colour, "30,30,30");
-        assert_eq!(spec.texture.kind, "none");
-        assert!(spec_for_profile("Glass", None).is_some());
-    }
-
-    #[test]
-    fn profile_name_variants_resolve() {
-        assert!(spec_for_profile("sakura-dream", None).is_some());
-        assert!(spec_for_profile("Paper", None).is_some());
-        let s = spec_for_profile("sakura-dream", None).unwrap();
-        assert_eq!(s.stops[0].colour, "255,64,129");
-        let p = spec_for_profile("Paper", None).unwrap();
-        assert_eq!(p.texture.kind, "grain");
+    fn deferred_patch_requires_a_confirmed_exit_before_deadline() {
+        assert!(should_write_deferred(Some(false), true, false));
+        assert!(!should_write_deferred(Some(false), false, false));
+        assert!(!should_write_deferred(Some(true), true, false));
+        assert!(!should_write_deferred(None, true, false));
+        assert!(!should_write_deferred(Some(false), true, true));
     }
 
     #[test]
@@ -497,12 +536,21 @@ mod tests {
             "test",
         )
         .unwrap();
-        let spec = spec_for_profile("custom", Some(&p)).unwrap();
-        assert_eq!(spec.stops.len(), 2);
-        assert!(spec.stops[0].is_primary);
-        assert_eq!(spec.stops[0].colour, "26,26,46");
-        assert!(spec.stops[1].colour.starts_with("#e94560"));
-        assert_eq!(spec.texture.kind, "none");
+        let source = tempfile::tempdir().unwrap();
+        let package = crate::theme::Package {
+            palette: Some(p),
+            ..Default::default()
+        };
+        let mut root = sample_sessions();
+        let gradient = gradient_for_source(source.path(), Some(&package));
+        assert!(patch_gradient_json(&mut root, &gradient));
+        let theme = &root["spaces"][0]["theme"];
+        assert_eq!(theme["gradientColors"][0]["c"], json!([26, 26, 46]));
+        assert!(theme["gradientColors"][1]["c"]
+            .as_str()
+            .unwrap()
+            .starts_with("#e94560"));
+        assert_eq!(theme["textureType"], "none");
     }
 
     #[test]

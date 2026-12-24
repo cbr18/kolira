@@ -4,33 +4,28 @@
 //! restart Plasma Shell / status. Uses the library core directly instead of
 //! shelling out to `kolira`.
 
-use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 
 use kolira_core::paths::{config_home, profiles_dir};
-use kolira_core::profile::{apply_profile_cli, list_profiles, save_profile_cli};
+use kolira_core::profile::{list_profiles, save_profile_cli};
 use kolira_core::status::status;
 
-fn style_path() -> PathBuf {
-    config_home().join("wofi/style.css")
+fn wofi_command(prompt: &str, width: &str, height: &str) -> Command {
+    let dir = config_home().join("wofi");
+    let mut command = Command::new("wofi");
+    // Wofi parses CSS from memory and resolves relative imports against cwd.
+    if dir.is_dir() {
+        command.current_dir(&dir);
+    }
+    command
+        .args(["--dmenu", "--insensitive", "--prompt", prompt, "--width", width, "--height", height, "--style"])
+        .arg(dir.join("style.css"));
+    command
 }
 
 /// wofi dmenu; returns the selected line (None when the user cancelled).
 fn wofi(prompt: &str, width: &str, height: &str) -> Option<String> {
-    let style = style_path().to_string_lossy().to_string();
-    let output = Command::new("wofi")
-        .args([
-            "--dmenu",
-            "--insensitive",
-            "--prompt",
-            prompt,
-            "--width",
-            width,
-            "--height",
-            height,
-            "--style",
-            &style,
-        ])
+    let output = wofi_command(prompt, width, height)
         .stdin(Stdio::null())
         .output()
         .ok()?;
@@ -74,20 +69,7 @@ fn profile_menu(prompt: &str) -> Option<String> {
 }
 
 fn wofi_with_input(prompt: &str, width: &str, height: &str, input: &str) -> Option<String> {
-    let style = style_path().to_string_lossy().to_string();
-    let mut child = Command::new("wofi")
-        .args([
-            "--dmenu",
-            "--insensitive",
-            "--prompt",
-            prompt,
-            "--width",
-            width,
-            "--height",
-            height,
-            "--style",
-            &style,
-        ])
+    let mut child = wofi_command(prompt, width, height)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -118,12 +100,31 @@ fn main() -> ExitCode {
     match action.as_str() {
         "Apply profile" => {
             if let Some(profile) = profile_menu("Apply profile") {
-                match apply_profile_cli(&profile, None) {
-                    Ok(backup) => {
+                let error = match kolira_core::quick_switch::apply(&profile) {
+                    Ok(result) if result["outcome"] == "applied" => {
                         println!("Applied profile: {profile}");
-                        println!("Pre-apply backup: {}", backup.display());
+                        if let Some(backup) = result["report"]["backup"].as_str() {
+                            println!("Pre-apply backup: {backup}");
+                        }
+                        None
                     }
-                    Err(e) => eprintln!("{e}"),
+                    Ok(result) if result["outcome"] == "busy" => {
+                        Some("Another appearance operation is running.".to_string())
+                    }
+                    Ok(result) => {
+                        let names = ["missing", "dependencies"]
+                            .into_iter()
+                            .flat_map(|key| result[key].as_array().into_iter().flatten())
+                            .filter_map(|item| item["name"].as_str())
+                            .collect::<Vec<_>>();
+                        Some(format!("Required theme resources: {}", names.join(", ")))
+                    }
+                    Err(error) => Some(format!("{error:#}")),
+                };
+                if let Some(error) = error {
+                    eprintln!("{error}");
+                    let _ = wofi_with_input("Apply failed", "540", "160", &error);
+                    return ExitCode::FAILURE;
                 }
             }
         }

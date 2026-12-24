@@ -60,4 +60,12 @@ with sync_playwright() as api:
                         os.killpg(p.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
-                    p.wait(timeout=10)
+                    try:
+                        p.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        # Only the disposable session started above belongs to this test.
+                        try:
+                            os.killpg(p.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        p.wait(timeout=5)

@@ -239,7 +239,7 @@ pub(crate) fn plan_apps(source: &Path, package: &Package, plan: &mut Plan) -> Re
                 .text(&target)?
                 .unwrap_or_else(|| crate::appearance::kitty_split(&old).0);
             write(plan, &target, palette::kitty_conf_with_palette(&look, p))?;
-            write(plan, &host, crate::appearance::kitty_host(&old))?;
+            write(plan, &host, crate::appearance::kitty_apply_host(&old))?;
         }
     }
     for (_, rel) in crate::discord::CLIENTS {
@@ -254,11 +254,8 @@ pub(crate) fn plan_apps(source: &Path, package: &Package, plan: &mut Plan) -> Re
         )?;
         let settings = dir.join("settings/settings.json");
         let old = plan.text(&settings)?.unwrap_or_default();
-        write(
-            plan,
-            &settings,
-            crate::discord::enable(&old, crate::discord::THEME_FILE),
-        )?;
+        let updated = crate::discord::enable_after_noctalia(plan, &dir, &old)?;
+        write(plan, &settings, updated)?;
     }
     let konsole = paths::data_home().join("konsole");
     if wants("konsole")

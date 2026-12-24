@@ -7,6 +7,11 @@ This document covers all rollback and recovery scenarios for `kolira`.
 > with an existing legacy `~/.config/kolira/` kept as a fallback.
 > Profile snapshots themselves always keep the historical `.config/...` layout.
 
+When the old and new config directories are on different filesystems, Kolira
+stages each entry on the destination filesystem and publishes it before removing
+the source. Existing destination entries keep their contents. An incomplete copy
+leaves the source available for a retry.
+
 ## Quick Summary
 
 | Scenario | Command |

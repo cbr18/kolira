@@ -321,16 +321,29 @@ fn refresh(root: &Path) -> Result<()> {
             sources.remove("color_scheme");
         }
     }
-    for gtk in ["gtk-3.0", "gtk-4.0"] {
-        for file in ["colors.css", "kolira.css"] {
-            let rel = format!(".config/{gtk}/{file}");
-            if let Ok(old) = fs::read_to_string(root.join(&rel)) {
-                put(
-                    root,
-                    &rel,
-                    &kolira_core::extras::gtk_colors_with_palette(&old, &p),
-                )?;
-            }
+    for rel in [
+        ".config/gtk-3.0/colors.css",
+        ".config/gtk-3.0/kolira.css",
+        ".config/gtk-4.0/colors.css",
+    ] {
+        if let Ok(old) = fs::read_to_string(root.join(rel)) {
+            put(root, rel, &kolira_core::extras::gtk_colors_with_palette(&old, &p))?;
+        }
+    }
+    // Keep static appearance-only snapshots in sync with Apply's generated
+    // libadwaita palette, including packages that predate kolira.css.
+    if package["appearance_only"].as_bool() == Some(true) {
+        let gtk4 = ".config/gtk-4.0";
+        let host_rel = format!("{gtk4}/gtk.css");
+        let host = fs::read_to_string(root.join(&host_rel)).unwrap_or_default();
+        let imported = kolira_core::extras::gtk_import(&host, true);
+        put(root, &host_rel, &imported)?;
+        if !root.join(kolira_core::extras::GTK4_CSS).exists() {
+            put(
+                root,
+                kolira_core::extras::GTK4_CSS,
+                &kolira_core::extras::gtk4_css(&p, 1.0),
+            )?;
         }
     }
     let alacritty = ".config/alacritty/kolira.toml";
@@ -640,6 +653,15 @@ fn refresh(root: &Path) -> Result<()> {
             ] {
                 components.push(json!({"id":id,"paths":paths}));
             }
+            if package["appearance_only"].as_bool() == Some(true) {
+                if let Some(gtk4) = components.iter_mut().find(|c| c["id"] == "gtk4") {
+                    let paths = gtk4["paths"].as_array_mut().context("gtk4 paths")?;
+                    let path = json!(kolira_core::extras::GTK4_CSS);
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+            }
         }
         if let Some(components) = manifest["components"].as_array_mut() {
             components.retain(|c| c["id"] != "terminal-colours");
@@ -659,12 +681,17 @@ fn refresh(root: &Path) -> Result<()> {
                     && !browser_appearance::is_profile_file(l)
                     && !l.contains("/.obsidian/")
                     && *l != ".config/nvim/kolira-palette.json"
+                    && (*l != kolira_core::extras::GTK4_CSS
+                        || package["appearance_only"].as_bool() != Some(true))
                     && *l != ".config/walker/style.css"
                     && !resources.contains_key(*l)
             })
             .collect::<Vec<_>>()
             .join("\n");
         text.push_str("\n.config/nvim/kolira-palette.json\n.zen/kolira.default/user.js\n.mozilla/firefox/kolira.default/user.js\n");
+        if package["appearance_only"].as_bool() == Some(true) {
+            text.push_str(".config/gtk-4.0/kolira.css\n");
+        }
         for rel in resources.keys() {
             text.push_str(rel);
             text.push('\n');
@@ -757,7 +784,7 @@ mod tests {
             accent: "#7aaeef".into(),
             source: "manual".into(),
         };
-        document(root,"theme.json",&json!({"schema":"kolira/theme@2","name":"test","values":{},"assets":[],"palette":palette,"app_targets":["cava","chromium","chrome","google-chrome"]})).unwrap();
+        document(root,"theme.json",&json!({"schema":"kolira/theme@2","appearance_only":true,"name":"test","values":{},"assets":[],"palette":palette,"app_targets":["cava","chromium","chrome","google-chrome"]})).unwrap();
         put(
             root,
             ".config/Cursor/User/settings.json",

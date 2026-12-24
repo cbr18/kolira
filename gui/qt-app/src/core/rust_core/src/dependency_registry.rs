@@ -295,14 +295,16 @@ fn add_requirement(reg: &mut Registry, d: &Dependency, theme: Option<&str>, app:
         dependency: d.clone(),
         ..Resource::default()
     });
-    if theme.is_some() || app {
+    // Rebuild from this refresh only. An inherited icon must not downgrade
+    // the same resource required directly by another theme.
+    if r.requirements.is_empty() || r.dependency.optional || !d.optional {
         r.dependency = d.clone();
     }
-    if !r
-        .requirements
-        .iter()
-        .any(|x| x.name == d.name && x.kind == d.kind)
-    {
+    if let Some(existing) = r.requirements.iter_mut().find(|x| x.name == d.name && x.kind == d.kind) {
+        if existing.optional && !d.optional {
+            *existing = d.clone();
+        }
+    } else {
         r.requirements.push(d.clone());
     }
     if let Some(name) = theme {
@@ -478,9 +480,9 @@ pub(crate) fn theme_requirements(root: &Path) -> Result<Vec<(String, Dependency)
             if !entry.path().join(crate::theme::MANIFEST).is_file() {
                 continue;
             }
-            let package =
-                crate::theme::load(&entry.path()).with_context(|| format!("theme {name}"))?;
-            requirements.extend(package.dependencies.into_iter().map(|d| (name.clone(), d)));
+            let dependencies =
+                deps::registry_dependencies(&entry.path()).with_context(|| format!("theme {name}"))?;
+            requirements.extend(dependencies.into_iter().map(|d| (name.clone(), d)));
         }
     }
     Ok(requirements)

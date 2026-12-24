@@ -600,13 +600,18 @@ fn palette_cmd(args: &[String]) -> ExitCode {
                         .map(|t| t.to_string())
                         .collect()
                 });
+            let [opacity, gtk_opacity, discord_opacity] =
+                match palette_opacities(&args[1..]) {
+                    Ok(values) => values,
+                    Err(error) => return fail(error),
+                };
             let options = palette::ApplyOptions {
                 kvantum_base: args[1..]
                     .iter()
                     .find_map(|a| a.strip_prefix("--kvantum-base="))
                     .map(str::to_string),
-                gtk_opacity: opacity_arg(&args[1..], "--gtk-opacity="),
-                discord_opacity: opacity_arg(&args[1..], "--discord-opacity="),
+                gtk_opacity: gtk_opacity.or(opacity),
+                discord_opacity: discord_opacity.or(opacity),
             };
             match palette::apply(&p, &targets, &options) {
                 Ok(lines) => {
@@ -626,13 +631,22 @@ fn palette_cmd(args: &[String]) -> ExitCode {
 }
 
 /// `--<app>-opacity=X`, else the shared `--opacity=X`.
-fn opacity_arg(args: &[String], key: &str) -> Option<f64> {
-    let find = |k: &str| {
-        args.iter()
-            .find_map(|a| a.strip_prefix(k))
-            .and_then(|v| v.parse::<f64>().ok())
-    };
-    find(key).or_else(|| find("--opacity="))
+fn palette_opacities(args: &[String]) -> Result<[Option<f64>; 3], String> {
+    let mut opacities = [None; 3];
+    let flags = ["--opacity", "--gtk-opacity", "--discord-opacity"];
+    for arg in args {
+        let (flag, value) = arg.split_once('=').unwrap_or((arg, ""));
+        let Some(index) = flags.iter().position(|candidate| *candidate == flag) else {
+            continue;
+        };
+        let value = value
+            .parse::<f64>()
+            .ok()
+            .filter(|value| (0.3..=1.0).contains(value))
+            .ok_or_else(|| format!("{flag} requires a number between 0.3 and 1.0"))?;
+        opacities[index].get_or_insert(value);
+    }
+    Ok(opacities)
 }
 
 fn dispatch() -> ExitCode {
@@ -920,7 +934,7 @@ fn dispatch() -> ExitCode {
                     }
                     ExitCode::SUCCESS
                 }
-                Err(e) => fail(e),
+                Err(e) => fail(format!("{e:#}")),
             }
         }
         "apply" => {
@@ -1623,16 +1637,12 @@ fn dispatch() -> ExitCode {
             ExitCode::SUCCESS
         }
         "__zen-deferred-patch" => {
-            // Hidden subcommand: detached child that waits for Zen to exit,
-            // then patches zen-sessions.jsonlz4. Args: <path> <spec-json>.
-            let path = args.get(1).map(String::as_str).unwrap_or("");
-            let spec = args.get(2).map(String::as_str).unwrap_or("");
-            if path.is_empty() || spec.is_empty() {
-                return fail("Usage: __zen-deferred-patch <path> <spec-json>");
+            if args.len() != 1 {
+                return fail("Usage: __zen-deferred-patch");
             }
-            match kolira_core::zen::run_deferred_patch(path, spec) {
+            match kolira_core::zen::run_deferred_patch() {
                 Ok(()) => ExitCode::SUCCESS,
-                Err(e) => fail(format!("deferred Zen patch failed: {e}")),
+                Err(e) => fail(format!("deferred Zen patch failed: {e:#}")),
             }
         }
         "--help" | "-h" => {
