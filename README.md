@@ -56,6 +56,9 @@ To update an existing checkout:
 ./scripts/update-kolira.sh
 ```
 
+For a Git checkout or linked worktree, check out a branch with an upstream.
+The script fast-forwards that branch before running the installer.
+
 The update replaces the Quick Switch implementation in place. It keeps the
 existing shortcut entries, preferences and wallpaper library. The installer
 builds the native overlay before replacing any installed files. A missing
