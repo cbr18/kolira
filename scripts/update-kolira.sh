@@ -22,8 +22,17 @@ EOF
 fi
 
 say "Обновление kolira из git"
-if [ -d "$PROJECT_DIR/.git" ]; then
+if [ -e "$PROJECT_DIR/.git" ]; then
   cd "$PROJECT_DIR"
+
+  if ! git symbolic-ref --quiet HEAD >/dev/null; then
+    say "Error: check out a branch before updating Kolira." >&2
+    exit 1
+  fi
+  if ! git rev-parse --verify '@{upstream}' >/dev/null 2>&1; then
+    say "Error: configure an upstream branch before updating Kolira." >&2
+    exit 1
+  fi
 
   # Warn about uncommitted local changes
   if ! git diff --quiet --exit-code; then

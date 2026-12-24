@@ -58,6 +58,10 @@ KTM_THEME_NO_APPLY=1 uv run --project gui/qt-app python mcp/kolira_profile_mcp.p
 
 ## Установленный сервер и произвольный cwd
 
+Ответ на `initialize` сообщает версию комплекта в `serverInfo.version`.
+Установщик размещает файл `VERSION` рядом с сервером. Для старых установок
+версию сообщает CLI.
+
 Полный установщик копирует сервер в
 `$XDG_DATA_HOME/kolira/kolira_profile_mcp.py` (по умолчанию
 `~/.local/share/kolira/kolira_profile_mcp.py`). Используйте абсолютные

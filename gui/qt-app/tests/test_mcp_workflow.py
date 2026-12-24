@@ -71,6 +71,7 @@ def test_installed_mcp_stdio_from_nested_theme_cwd_survives_invalid_requests(tmp
     installed.mkdir()
     script = installed / 'kolira_profile_mcp.py'
     script.write_bytes((ROOT / 'mcp/kolira_profile_mcp.py').read_bytes())
+    (installed / 'VERSION').write_bytes((ROOT / 'VERSION').read_bytes())
     (installed / 'src').symlink_to(ROOT / 'gui/qt-app/src', target_is_directory=True)
     cwd = tmp_path / '.config/kolira/themes/nested'
     cwd.mkdir(parents=True)
@@ -87,7 +88,7 @@ def test_installed_mcp_stdio_from_nested_theme_cwd_survives_invalid_requests(tmp
     responses = [json.loads(line) for line in proc.stdout.splitlines()]
     assert len(responses) == len(requests)
     assert responses[0]['error']['code'] == -32600
-    assert responses[1]['result']['serverInfo']['version'] == '0.7.0'
+    assert responses[1]['result']['serverInfo']['version'] == (ROOT / 'VERSION').read_text().strip()
     assert any(t['name'] == 'prepare_theme' for t in responses[2]['result']['tools'])
     assert not responses[3]['result']['isError'], responses[3]
     assert not responses[4]['result']['isError'], responses[4]
@@ -123,3 +124,14 @@ def test_mcp_apply_requires_nonempty_preview_before_any_mutation(tmp_path, token
     assert error and result['error']['code'] == 'invalid_arguments'
     assert not (tmp_path / '.config/kdeglobals').exists()
     assert call(server, 'list_operations')[1]['operations'] == []
+
+
+def test_initialize_reports_packaged_version_without_a_working_cli(tmp_path, monkeypatch):
+    import kolira_profile_mcp
+
+    version_file = tmp_path / "VERSION"
+    version_file.write_bytes((ROOT / "VERSION").read_bytes())
+    monkeypatch.setattr(kolira_profile_mcp, "VERSION_FILE", version_file)
+    monkeypatch.setenv("KTM_THEME_PROFILE_BIN", str(tmp_path / "missing-kolira"))
+    response = KoliraMcpServer().handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    assert response["result"]["serverInfo"]["version"] == version_file.read_text().strip()

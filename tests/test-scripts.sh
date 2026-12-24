@@ -643,9 +643,10 @@ STATE_FILE="$TMP_ROOT/missing-state"
 rm -f "$STATE_FILE"
 # A real run against a fake dir with no files must exit 1 quietly (no stderr
 # leak when the state file is missing).
-mkdir -p "$TMP_ROOT/empty-walls"
+wallpaper_test_home="$TMP_ROOT/wallpaper-test-home"
+mkdir -p "$TMP_ROOT/empty-walls" "$wallpaper_test_home"
 ERR_OUT="$(
-  WALLPAPER_DIR="$TMP_ROOT/empty-walls" WALLPAPER_STATE="$STATE_FILE" \
+  HOME="$wallpaper_test_home" WALLPAPER_DIR="$TMP_ROOT/empty-walls" WALLPAPER_STATE="$STATE_FILE" \
     WALLPAPER_DRY_RUN=1 PLASMA_APPLETSRC="$TMP_ROOT/nope" \
     "$CLI_DIR/wallpaper-prev" 2>&1 1>/dev/null || true
 )"
@@ -676,7 +677,7 @@ EXPECTED=(
 )
 
 wall_run() { # script state
-  WALLPAPER_DIR="$WALL_TMP" \
+  HOME="$wallpaper_test_home" WALLPAPER_DIR="$WALL_TMP" \
     WALLPAPER_STATE="$2" \
     WALLPAPER_DRY_RUN=1 \
     PLASMA_APPLETSRC="$TMP_ROOT/no-such-appletsrc" \
@@ -715,7 +716,7 @@ fi
 
 printf '0' > "$STATE_O"
 got="$(basename "$(
-  WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
+  HOME="$wallpaper_test_home" WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
     PLASMA_APPLETSRC="$PLASMA_TMP" "$CLI_DIR/wallpaper-next"
 )")"
 if [ "$got" = "apple.png" ]; then
@@ -725,7 +726,7 @@ else
 fi
 
 got="$(basename "$(
-  WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
+  HOME="$wallpaper_test_home" WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
     PLASMA_APPLETSRC="$PLASMA_TMP" "$CLI_DIR/wallpaper-prev"
 )")"
 if [ "$got" = "UP.PNG" ]; then
@@ -736,7 +737,7 @@ fi
 
 # Garbage in the state file must not abort the CLI (equivalent of set -e).
 printf 'oops' > "$STATE_O"
-if WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
+if HOME="$wallpaper_test_home" WALLPAPER_DIR="$WALL_TMP" WALLPAPER_STATE="$STATE_O" WALLPAPER_DRY_RUN=1 \
     PLASMA_APPLETSRC="$TMP_ROOT/no-such-appletsrc" \
     run_silent "$CLI_DIR/wallpaper-next"; then
   ok "wallpaper-next survives a non-numeric state file"
@@ -778,7 +779,7 @@ PICK_STATE="$TMP_ROOT/pick-state"
 
 pick() { # line
   printf '99' > "$PICK_STATE"
-  WOFI_CHOICE="$1" PATH="$STUB_DIR:$PATH" \
+  HOME="$wallpaper_test_home" WOFI_CHOICE="$1" PATH="$STUB_DIR:$PATH" \
     WALLPAPER_DIR="$WALL_TMP" \
     WALLPAPER_STATE="$PICK_STATE" \
     WALLPAPER_THUMB_DIR="$TMP_ROOT/thumbs" \
@@ -2600,13 +2601,57 @@ else
   fail "update script dropped its options"
 fi
 
+git -C "$UP/kit" branch review-worktree
+git -C "$UP/kit" branch --set-upstream-to=origin/main review-worktree >/dev/null
+git -C "$UP/kit" worktree add -q "$UP/linked" review-worktree
+git -C "$UP/kit" -c user.name=t -c user.email=t@t commit -qm newer --allow-empty
+git -C "$UP/kit" push -q origin main 2>/dev/null
+if bash "$UP/linked/scripts/update-kolira.sh" >"$UP/linked.log" 2>&1 &&
+   [ "$(git -C "$UP/linked" rev-parse HEAD)" = "$(git -C "$UP/kit" rev-parse HEAD)" ] &&
+   grep -q "installer got:" "$UP/linked.log"; then
+  ok "update pulls before installing in a linked worktree"
+else
+  fail "update did not pull before installing in the linked worktree"
+fi
+git -C "$UP/linked" switch --detach -q
+if ! bash "$UP/linked/scripts/update-kolira.sh" >"$UP/detached.log" 2>&1 &&
+   ! grep -q "installer got:" "$UP/detached.log"; then
+  ok "update reports detached HEAD without starting the installer"
+else
+  fail "update accepted a detached checkout"
+fi
+
+git -C "$UP/linked" switch -qc no-upstream
+if ! bash "$UP/linked/scripts/update-kolira.sh" >"$UP/upstream.log" 2>&1 &&
+   grep -q "configure an upstream" "$UP/upstream.log" &&
+   ! grep -q "installer got:" "$UP/upstream.log"; then
+  ok "update reports a missing upstream without starting the installer"
+else
+  fail "update accepted a branch without an upstream"
+fi
+mkdir -p "$UP/archive/scripts"
+cp "$UP/kit/scripts/"*.sh "$UP/archive/scripts/"
+bash "$UP/archive/scripts/update-kolira.sh" >"$UP/archive.log" 2>&1
+if grep -q "installer got:" "$UP/archive.log"; then
+  ok "update reinstalls from an unpacked archive"
+else
+  fail "update did not reinstall from an unpacked archive"
+fi
+
 # --- Forced blur leaves panels, notifications, Telegram and Kotatogram their own area
+has_blur_exceptions() {
+  local classes="$1" class
+  for class in plasmashell swaync org.telegram.desktop TelegramDesktop kotatogramdesktop KotatogramDesktop; do
+    [[ "\\n${classes}\\n" == *"\\n${class}\\n"* ]] || return 1
+  done
+}
 BLUR_OK=1
 for theme in "$SCRIPT_DIR"/themes/*/; do
   if grep -qxF 'better_blur_dxEnabled=false' "$theme/.config/kwinrc"; then
     continue
   fi
-  grep -qxF 'WindowClasses=plasmashell\nswaync\norg.telegram.desktop\nTelegramDesktop\nkotatogramdesktop\nKotatogramDesktop' "$theme/.config/kwinrc" || BLUR_OK=0
+  classes="$(sed -n 's/^WindowClasses=//p' "$theme/.config/kwinrc")"
+  has_blur_exceptions "$classes" || BLUR_OK=0
 done
 if [ "$BLUR_OK" = 1 ]; then
   ok "bundled themes with forced blur exclude plasmashell, swaync, Telegram and Kotatogram"

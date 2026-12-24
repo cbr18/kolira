@@ -365,6 +365,7 @@ install_gui() {
   install -m 755 "$quick_switch_binary" "$staged_native"
   mv -f -- "$staged_native" "$native_dir/kolira-quick-switch-native"
   install -m 644 "$KIT_DIR/mcp/kolira_profile_mcp.py" "$APPDIR/kolira_profile_mcp.py"
+  install -m 644 "$KIT_DIR/VERSION" "$APPDIR/VERSION"
   printf '%s\n' "installed by $KIT_DIR/scripts/install-kolira.sh" > "$APPDIR/$MARKER"
 
   py_has_pyside() {

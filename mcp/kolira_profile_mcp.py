@@ -15,14 +15,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+VERSION_FILE = PROJECT_ROOT / "VERSION"
 SRC_DIR = PROJECT_ROOT / "gui" / "qt-app" / "src"
 if not SRC_DIR.is_dir():
     SRC_DIR = Path(__file__).resolve().parent / "src"
+    VERSION_FILE = SRC_DIR.parent / "VERSION"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from core import CoreFactory  # noqa: E402
-from core.cli_core import core_request  # noqa: E402
+from core.cli_core import core_request, run_cli  # noqa: E402
 from core.palette_core import DEFAULT_TARGETS, TARGETS, PaletteCore  # noqa: E402
 from core.theme_bundle import ThemeBundleCore  # noqa: E402
 from core.paths import validate_profile_name  # noqa: E402
@@ -83,6 +85,20 @@ def _component_choices(core: ThemeBundleCore, component_id: str) -> dict:
             "capabilities": app["capabilities"],
         }
     raise ValueError(f"Unknown component: {component_id}")
+
+
+def _server_version() -> str:
+    try:
+        version = VERSION_FILE.read_text(encoding="utf-8").strip()
+        if version:
+            return version
+    except (OSError, UnicodeError):
+        pass
+    # Older installations did not ship VERSION with the server.
+    result = run_cli(["--version"], timeout=3)
+    if result.success and result.message.startswith("kolira "):
+        return result.message.removeprefix("kolira ").strip()
+    return "unknown"
 
 
 class KoliraMcpServer:
@@ -160,7 +176,7 @@ class KoliraMcpServer:
                 "capabilities": {"tools": {}},
                 "serverInfo": {
                     "name": "kolira",
-                    "version": "0.7.0",
+                    "version": _server_version(),
                 },
             })
         if method == "ping":
