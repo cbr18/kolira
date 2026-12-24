@@ -133,6 +133,7 @@ UI_TRANSLATIONS.setdefault("ProfileController", {}).update({
     "No export file chosen": "Файл для экспорта не выбран",
 })
 UI_TRANSLATIONS.setdefault("WallpaperController", {})["Could not open the theme folder"] = "Не удалось открыть папку темы"
+UI_TRANSLATIONS["WallpaperController"]["Wallpaper was added, but download could not start: %1"] = "Обои добавлены. Не удалось начать загрузку: %1"
 UI_TRANSLATIONS["AuditPage"]["Re-apply"] = "Применить заново"
 UI_TRANSLATIONS["AuditPage"].update({
     "Applications": "Применения",

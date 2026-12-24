@@ -866,9 +866,15 @@ Kirigami.ApplicationWindow {
                                         Qt.resolvedUrl("pages/ThemePage.qml"),
                                         { profileName: profileName })
                                 }
-                                onDeleteClicked: root.openDeleteTheme
-                                onExportClicked: root.openExportTheme
-                                onDuplicateClicked: root.openDuplicateTheme
+                                onDeleteClicked: function(profileName) {
+                                    root.openDeleteTheme(profileName)
+                                }
+                                onExportClicked: function(profileName) {
+                                    root.openExportTheme(profileName)
+                                }
+                                onDuplicateClicked: function(profileName) {
+                                    root.openDuplicateTheme(profileName)
+                                }
                                 onEditDescriptionClicked: function(profileName, description) {
                                     descriptionDialog.targetProfile = profileName
                                     descriptionEdit.text = description

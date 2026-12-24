@@ -24,7 +24,10 @@ elif sub=='remember':
     time.sleep(.1)
     (root/'policy').write_text('always')
 elif sub=='cancel':
-    (root/'cancel').touch()
+    if (root/'cancel-fails').exists():
+        sys.exit('mock cancel rejected')
+    if not (root/'cancel-too-late').exists():
+        (root/'cancel').touch()
 else:
     print(json.dumps({'event':'started','operation':'1'*24}),flush=True)
     for index in range(15):
@@ -106,3 +109,21 @@ def test_missing_cli_releases_busy_for_queries_and_policy_changes(tmp_path, monk
     controller.installThemeDependencies("demo", ["resource"], True, False)
     qtbot.waitUntil(lambda: not controller.busy, timeout=3000)
     assert controller.message and controller._pending_choice_action is None
+
+
+@pytest.mark.parametrize("cancel_result", ["cancel-too-late", "cancel-fails"])
+def test_cancel_never_opens_preview_after_successful_install(cli, qtbot, cancel_result):
+    (cli / cancel_result).touch()
+    controller = DependencyController()
+    applied, retried, messages = [], [], []
+    controller.applyRequested.connect(lambda *args: applied.append(args))
+    controller.retryApply.connect(lambda *args: retried.append(args))
+    controller.changed.connect(lambda: messages.append(controller.message))
+    controller.installThemeDependencies("demo", ["resource"], True, False)
+    controller.cancel()
+    qtbot.waitUntil(lambda: not controller.busy, timeout=5000)
+    assert (cli / "installed").exists()
+    assert "cancel" in (cli / "calls").read_text().splitlines()
+    assert not applied and not retried
+    if cancel_result == "cancel-fails":
+        assert "mock cancel rejected" in messages

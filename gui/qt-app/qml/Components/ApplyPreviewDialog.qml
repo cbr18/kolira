@@ -110,6 +110,16 @@ AppDialog {
 
                 Label {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: text !== ""
+                    text: (dialog.report.warnings || []).join("\n")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: ThemeColors.warning()
+                }
+
+                Label {
+                    Layout.fillWidth: true
                     visible: text !== ""
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap

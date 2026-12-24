@@ -16,6 +16,7 @@ Kirigami.ScrollablePage {
     property string operationMessage: ""
     property bool operationSucceeded: true
     readonly property var catalog: wallpaperController.catalog
+    readonly property bool catalogActionsEnabled: wallpaperController.catalogReady && !wallpaperController.busy
     property int typeIndex: 0
     property bool showHidden: false
     readonly property var kinds: {
@@ -48,7 +49,9 @@ Kirigami.ScrollablePage {
         if (card.hidden) return qsTr("Hidden")
         if (card.download && card.download.status === "running") return qsTr("Downloading")
         if (card.download && card.download.status === "unavailable") return qsTr("Source unavailable")
-        if (card.download && card.download.status === "error") return qsTr("Download failed")
+        if ((card.download && card.download.status === "error")
+                || (!card.local_path && wallpaperController.catalogDownloadErrors[card.id]))
+            return qsTr("Download failed")
         if (!card.provider_available) return qsTr("Requires a wallpaper plugin")
         if (card.local_path) return qsTr("Ready")
         return card.source.kind === "remote" ? qsTr("Not downloaded") : qsTr("File unavailable")
@@ -108,25 +111,34 @@ Kirigami.ScrollablePage {
                 id: themePicker
                 Accessible.name: qsTr("Theme collection")
                 model: page.catalog.themes || []
-                currentIndex: (page.catalog.themes || []).indexOf(page.catalog.theme)
+                currentIndex: (page.catalog.themes || []).indexOf(
+                    wallpaperController.catalogTheme || page.catalog.theme)
                 onActivated: wallpaperController.openCatalog(currentText)
             }
             Button {
                 text: qsTr("Add file…")
                 icon.name: "document-open"
-                enabled: !!page.catalog.theme && !!page.selectedType
-                onClicked: filePicker.open()
+                enabled: page.catalogActionsEnabled && !!page.selectedType
+                onClicked: {
+                    filePicker.selection = wallpaperController.catalogSelection
+                    filePicker.wallpaperType = page.selectedType
+                    filePicker.open()
+                }
             }
             Button {
                 text: qsTr("Add link…")
                 icon.name: "insert-link"
-                enabled: !!page.catalog.theme && !!page.selectedType
-                onClicked: linkDialog.open()
+                enabled: page.catalogActionsEnabled && !!page.selectedType
+                onClicked: {
+                    linkDialog.selection = wallpaperController.catalogSelection
+                    linkDialog.wallpaperType = page.selectedType
+                    linkDialog.open()
+                }
             }
             Button {
                 text: qsTr("Open theme folder")
                 icon.name: "folder-open"
-                enabled: !!page.catalog.theme
+                enabled: page.catalogActionsEnabled
                 onClicked: wallpaperController.openThemeFolder()
             }
             CheckBox {
@@ -176,7 +188,7 @@ Kirigami.ScrollablePage {
             id: wallpaperErrors
             Layout.fillWidth: true
             readonly property var entries: page.catalog.errors || []
-            visible: entries.length > 0
+            visible: wallpaperController.catalogReady && entries.length > 0
 
             Button {
                 id: errorsToggle
@@ -208,7 +220,7 @@ Kirigami.ScrollablePage {
                         Button {
                             text: qsTr("Retry")
                             visible: modelData.retry
-                            enabled: !wallpaperController.busy
+                            enabled: page.catalogActionsEnabled
                             onClicked: wallpaperController.catalogAction("download", {id: modelData.id})
                         }
                         Button {
@@ -242,7 +254,7 @@ Kirigami.ScrollablePage {
             readonly property int columns: Math.max(1, Math.floor(width / (Kirigami.Units.gridUnit * 13)))
             cellWidth: width / columns
             cellHeight: Kirigami.Units.gridUnit * 13
-            visible: count > 0
+            visible: wallpaperController.catalogReady && count > 0
             clip: true
             model: page.cards
             ScrollBar.vertical: ScrollBar {}
@@ -253,6 +265,8 @@ Kirigami.ScrollablePage {
                 readonly property string poster: wallpaperController.catalogPosters[card.id] || ""
                 readonly property var job: card.download
                 readonly property bool downloading: !!job && job.status === "running"
+                readonly property string downloadError: (job && job.error)
+                    || wallpaperController.catalogDownloadErrors[card.id] || ""
                 width: gallery.cellWidth
                 height: gallery.cellHeight
 
@@ -293,8 +307,8 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             text: page.statusText(tile.card)
                             elide: Text.ElideRight
-                            ToolTip.visible: statusHover.hovered && !!tile.job && !!tile.job.error
-                            ToolTip.text: tile.job && tile.job.error ? tile.job.error : ""
+                            ToolTip.visible: statusHover.hovered && !!tile.downloadError
+                            ToolTip.text: tile.downloadError
                             HoverHandler { id: statusHover }
                         }
                         ProgressBar {
@@ -309,13 +323,13 @@ Kirigami.ScrollablePage {
                             Button {
                                 Layout.fillWidth: true
                                 visible: !tile.card.hidden
-                                enabled: !wallpaperController.busy && (tile.downloading
+                                enabled: page.catalogActionsEnabled && (tile.downloading
                                     || (tile.card.local_path
                                         ? tile.card.provider_available && page.catalog.theme === page.catalog.active_theme
                                         : tile.card.source.kind === "remote"))
                                 text: tile.downloading ? qsTr("Cancel")
                                     : tile.card.local_path ? qsTr("Apply")
-                                    : tile.job && (tile.job.error || tile.job.status === "cancelled")
+                                    : tile.downloadError || (tile.job && tile.job.status === "cancelled")
                                         ? qsTr("Retry") : qsTr("Download")
                                 onClicked: {
                                     if (tile.downloading) {
@@ -342,9 +356,14 @@ Kirigami.ScrollablePage {
                             ToolButton {
                                 icon.name: "overflow-menu"
                                 Accessible.name: qsTr("Wallpaper options")
+                                enabled: page.catalogActionsEnabled
                                 onClicked: options.open()
                                 Menu {
                                     id: options
+                                    Connections {
+                                        target: wallpaperController
+                                        function onCatalogSelectionChanged() { options.close() }
+                                    }
                                     MenuItem {
                                         text: qsTr("Set as default")
                                         enabled: !tile.card.hidden && tile.card.id !== page.catalog.default_id
@@ -384,7 +403,7 @@ Kirigami.ScrollablePage {
 
         Label {
             Layout.fillWidth: true
-            visible: !gallery.visible && !!page.catalog.theme
+            visible: wallpaperController.catalogReady && !gallery.visible
             text: qsTr("No wallpapers of this type in the collection.")
         }
 
@@ -483,21 +502,25 @@ Kirigami.ScrollablePage {
 
     Dialogs.FileDialog {
         id: filePicker
+        property int selection
+        property string wallpaperType
         title: qsTr("Add local wallpaper")
         currentFolder: page.catalog.library_url || ""
-        nameFilters: page.selectedType === "video"
+        nameFilters: wallpaperType === "video"
             ? [qsTr("Videos (*.mp4 *.webm *.mkv *.mov)")]
             : [qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp)")]
         onAccepted: {
             const path = selectedFile.toString()
             const title = decodeURIComponent(path.slice(path.lastIndexOf("/") + 1))
-            wallpaperController.catalogAction("add", {type: page.selectedType, title: title,
-                source: {kind: "local", path: path}})
+            wallpaperController.catalogAction("add", {type: wallpaperType, title: title,
+                source: {kind: "local", path: path}}, selection)
         }
     }
 
     Dialog {
         id: linkDialog
+        property int selection
+        property string wallpaperType
         title: qsTr("Add wallpaper link")
         anchors.centerIn: parent
         modal: true
@@ -508,7 +531,8 @@ Kirigami.ScrollablePage {
             Button {
                 text: qsTr("Add")
                 highlighted: true
-                enabled: linkUrl.text.trim() !== ""
+                enabled: linkUrl.text.trim() !== "" && page.catalogActionsEnabled
+                    && linkDialog.selection === wallpaperController.catalogSelection
                 onClicked: linkDialog.accept()
             }
         }
@@ -526,8 +550,8 @@ Kirigami.ScrollablePage {
             }
         }
         onAccepted: {
-            wallpaperController.catalogAction("add", {type: page.selectedType,
-                title: linkTitle.text.trim(), source: {kind: "remote", url: linkUrl.text.trim()}})
+            wallpaperController.catalogAction("add", {type: wallpaperType,
+                title: linkTitle.text.trim(), source: {kind: "remote", url: linkUrl.text.trim()}}, selection)
             linkTitle.clear()
             linkUrl.clear()
         }
@@ -539,11 +563,10 @@ Kirigami.ScrollablePage {
         title: qsTr("Video preview")
         modal: true
         anchors.centerIn: parent
-        width: Math.min(page.width - Kirigami.Units.gridUnit * 2, 720)
+        width: Math.max(0, Math.min(page.width - Kirigami.Units.gridUnit * 2, 720))
         standardButtons: Dialog.Close
         contentItem: Item {
-            width: videoDialog.availableWidth
-            height: width * 9 / 16
+            implicitHeight: Math.min(videoDialog.availableWidth * 9 / 16, page.height * 0.7)
             Loader {
                 id: videoLoader
                 anchors.fill: parent

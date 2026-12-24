@@ -25,7 +25,7 @@ with log.open("a") as stream:
     stream.write(json.dumps([command, args]) + "\\n")
 
 if command == ["core", "quick_switch.get"]:
-    data = {"animation_speed": "fast", "apply_animation": True, "reduced_motion": "off"}
+    data = {"animation_speed": "fast", "apply_animation": True, "reduced_motion": "off", "glow": False}
 elif command == ["core", "quick_switch.cards"]:
     data = {"active": "glass", "themes": [
         {"name": "glass", "active": True},
@@ -118,6 +118,23 @@ SCENARIOS = {
     attempts++
     quickSwitch.confirm()
     """,
+    "wallpapers_empty_search": """
+    if (quickSwitch.phase !== "select") return
+    if (!quickSwitch.current.id || !content.selectionVisible) Qt.exit(17)
+    content.searchText = "no-such-wallpaper"
+    if (content.selectionVisible || content.current.id || content.findChildButtonVisible) Qt.exit(18)
+    content.handleKey({key: Qt.Key_Return})
+    content.searchText = ""
+    if (!content.selectionVisible || !content.current.id) Qt.exit(19)
+    quickSwitch.dismiss()
+    """,
+    "card_containment": """
+    if (quickSwitch.phase !== "select") return
+    if (testCard.inputContains(Qt.point(1, 1)) || !testCard.inputContains(Qt.point(37, 50)))
+        Qt.exit(20)
+    if (testCard.glowEnabled || testCard.borderGlow.visible) Qt.exit(21)
+    quickSwitch.dismiss()
+    """,
     "wallpapers_busy": "",
     "downloads": """
     if (quickSwitch.phase !== "select") return
@@ -159,7 +176,25 @@ def smoke(binary, app_dir, scenario):
         shutil.copytree(app_dir / "qml/quick-switch", qml)
         host = qml / "HostSurface.qml"
         source = host.read_text().replace("    QuickSwitchContent {", "    QuickSwitchContent {\n        id: content")
+        content = qml / "QuickSwitchContent.qml"
+        content.write_text(content.read_text().replace(
+            '    property bool primary:', '    property bool findChildButtonVisible: applyWallpaperButton.visible\n    property bool primary:', 1
+        ).replace('        Button {\n            anchors.horizontalCenter: parent.horizontalCenter\n            visible: quickSwitch.wallpaperMode',
+                  '        Button {\n            id: applyWallpaperButton\n            anchors.horizontalCenter: parent.horizontalCenter\n            visible: quickSwitch.wallpaperMode', 1))
+        card = qml / "ThemeCard.qml"
+        card.write_text(card.read_text().replace('    id: card', '''    id: card
+    property alias borderGlow: testGlow
+    function inputContains(point) { return testInput.contains(point) }''', 1).replace('    Shape {', '    Shape {\n        id: testGlow', 1)
+            .replace('    MouseArea {', '    MouseArea {\n        id: testInput', 1))
         host.write_text(source[:source.rfind("}")] + """
+    ThemeCard {
+        id: testCard
+        visible: hostScenario === "card_containment"
+        cardHeight: 100
+        shape: "parallelogram"
+        active: true
+        glowEnabled: quickSwitch.settings.glow !== false
+    }
     property int attempts: 0
     property var visibility: []
     property bool sawApplyStage: false

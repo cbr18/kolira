@@ -54,3 +54,28 @@ def test_failed_apply_links_the_error_to_the_actual_history_record(qtbot, tmp_pa
     qtbot.waitUntil(lambda: not controller.busy, timeout=5000)
     assert controller.history[0]['id'] == record_id
     assert controller.operationIdFromMessage('No transaction was started') == ''
+
+
+def test_rule_save_reports_matching_id_on_failure_and_retry(qtbot, tmp_path):
+    theme(tmp_path)
+    controller = HistoryScheduleController()
+    original = dict(id="morning", theme="probe", time="08:00", days=[1], enabled=True)
+    events = []
+    controller.ruleSaveFinished.connect(lambda rule_id, success: events.append((rule_id, success)))
+    controller.saveRule(original)
+    qtbot.waitUntil(lambda: not controller.busy)
+    assert events == [("morning", True)]
+
+    controller.refreshSchedule()
+    qtbot.waitUntil(lambda: not controller.busy)
+    assert events == [("morning", True)]
+
+    controller.saveRule({**original, "time": "08:99"})
+    qtbot.waitUntil(lambda: not controller.busy)
+    assert events[-1] == ("morning", False)
+    assert controller.schedule["rules"][0]["time"] == "08:00"
+
+    controller.saveRule({**original, "time": "08:30"})
+    qtbot.waitUntil(lambda: not controller.busy)
+    assert events[-1] == ("morning", True)
+    assert [(rule["id"], rule["time"]) for rule in controller.schedule["rules"]] == [("morning", "08:30")]

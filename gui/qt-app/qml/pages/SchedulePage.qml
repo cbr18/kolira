@@ -10,6 +10,7 @@ Kirigami.ScrollablePage {
 
     readonly property bool glassMode: themeController.isGlass
     property string editingId: ""
+    property string savingRuleId: ""
     property var chosenDays: [1, 2, 3, 4, 5, 6, 7]
 
     readonly property var dayNames: [qsTr("Mon"), qsTr("Tue"), qsTr("Wed"), qsTr("Thu"), qsTr("Fri"), qsTr("Sat"), qsTr("Sun")]
@@ -31,6 +32,17 @@ Kirigami.ScrollablePage {
     objectName: "schedulePage"
     title: qsTr("Theme schedule")
     Component.onCompleted: historySchedule.refreshSchedule()
+
+    Connections {
+        target: historySchedule
+        function onRuleSaveFinished(ruleId, success) {
+            if (ruleId !== page.savingRuleId)
+                return
+            page.savingRuleId = ""
+            if (success && ruleId === page.editingId)
+                page.editingId = ""
+        }
+    }
 
     Timer {
         interval: 30000
@@ -153,6 +165,7 @@ Kirigami.ScrollablePage {
 
         ComboBox {
             id: theme
+            enabled: !page.savingRuleId
 
             Layout.fillWidth: true
             model: profileController.profiles.map(function(p) {
@@ -163,6 +176,7 @@ Kirigami.ScrollablePage {
 
         TextField {
             id: time
+            enabled: !page.savingRuleId
 
             text: "08:00"
             placeholderText: qsTr("Time (HH:MM)")
@@ -182,6 +196,7 @@ Kirigami.ScrollablePage {
 
                 delegate: CheckBox {
                     id: day
+                    enabled: !page.savingRuleId
 
                     required property int index
                     required property string modelData
@@ -206,6 +221,7 @@ Kirigami.ScrollablePage {
 
         CheckBox {
             id: ruleEnabled
+            enabled: !page.savingRuleId
 
             text: qsTr("Rule enabled")
             checked: true
@@ -213,6 +229,7 @@ Kirigami.ScrollablePage {
 
         CheckBox {
             id: keep
+            enabled: !page.savingRuleId
 
             text: qsTr("Keep current wallpaper")
         }
@@ -222,23 +239,25 @@ Kirigami.ScrollablePage {
             spacing: Kirigami.Units.smallSpacing
 
             AppButton {
+                id: saveRuleButton
                 text: qsTr("Save rule")
-                enabled: !historySchedule.busy && theme.currentIndex >= 0 && time.acceptableInput && page.chosenDays.length > 0
+                enabled: !page.savingRuleId && !historySchedule.busy && theme.currentIndex >= 0 && time.acceptableInput && page.chosenDays.length > 0
                 onClicked: {
+                    page.savingRuleId = page.editingId || "rule-" + Date.now();
                     historySchedule.saveRule({
-                        "id": page.editingId || "rule-" + Date.now(),
+                        "id": page.savingRuleId,
                         "theme": theme.currentText,
                         "time": time.text,
                         "days": page.chosenDays,
                         "enabled": ruleEnabled.checked,
                         "keep_wallpaper": keep.checked
                     });
-                    page.editingId = "";
                 }
             }
 
             AppButton {
                 text: qsTr("New rule")
+                enabled: !page.savingRuleId
                 onClicked: page.newRule()
             }
 

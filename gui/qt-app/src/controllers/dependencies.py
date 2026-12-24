@@ -147,6 +147,10 @@ class DependencyController(QObject):
 
     def _complete(self, success, message):
         action = self._action
+        cancelled = self._cancel_requested
+        after = None
+        if action != "list":
+            after, self._after_install = self._after_install, None
         process, self._process = self._process, None
         if process is not None:
             process.deleteLater()
@@ -157,11 +161,10 @@ class DependencyController(QObject):
         if action == "list":
             return
         self.availabilityChanged.emit()
-        after, self._after_install = self._after_install, None
-        if after:
+        if after and not cancelled:
             if success:
                 self.applyRequested.emit(*after)
-            elif not self._cancel_requested:
+            else:
                 self.retryApply.emit(*after)
         # Keep the result visible while updating factual availability.
         self.refresh()
@@ -199,8 +202,21 @@ class DependencyController(QObject):
     def _send_cancel(self):
         if not self._operation:
             return
+        operation = self._process
         process = dependency_cli_process(self, ["cancel", self._operation])
-        process.finished.connect(lambda *args: process.deleteLater())
+
+        def done(code, status):
+            if (code != 0 or status != QProcess.ExitStatus.NormalExit) and self._process is operation:
+                detail = bytes(process.readAllStandardError()).decode(errors="replace").strip()
+                self._message = localize(detail or process.errorString())
+                self.changed.emit()
+            process.deleteLater()
+
+        process.finished.connect(done)
+        process.errorOccurred.connect(
+            lambda error: done(1, QProcess.ExitStatus.CrashExit)
+            if error == QProcess.ProcessError.FailedToStart else None
+        )
         process.start()
 
     @Slot()

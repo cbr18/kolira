@@ -14,6 +14,7 @@ from core.cli_core import core_cli_process
 class HistoryScheduleController(QObject):
     changed = Signal()
     finished = Signal(bool, str)
+    ruleSaveFinished = Signal(str, bool)
     restored = Signal()
     errorFound = Signal(str, str)
 
@@ -116,6 +117,8 @@ class HistoryScheduleController(QObject):
         process.deleteLater()
         if not method.endswith('.list') or not ok:
             self._message = '' if ok else localize(error or process.errorString())
+        if method == 'schedule.put':
+            self.ruleSaveFinished.emit(str(args['rule'].get('id', '')), ok)
         if not method.endswith('.list'):
             self.finished.emit(ok, self._message)
             if method.startswith('operation.') or method == 'restore_point.restore':

@@ -14,6 +14,7 @@ Item {
     property var theme: ({})
     property var posterOverride
     property bool active: false
+    property bool glowEnabled: true
     property string shape: "rounded"
     property real cardHeight: 400
     property real radius: 18
@@ -32,8 +33,9 @@ Item {
     // ── glow (behind the card, active only) ──────────────────────────────────
     Shape {
         anchors.fill: parent
-        opacity: card.active ? 0.5 : 0.0
-        layer.enabled: true
+        opacity: card.glowEnabled && card.active ? 0.5 : 0.0
+        visible: opacity > 0
+        layer.enabled: visible
         layer.samples: 4
         layer.effect: MultiEffect {
             blurEnabled: true
@@ -82,7 +84,9 @@ Item {
         visible: false
 
         Shape {
+            id: cardOutline
             anchors.fill: parent
+            containsMode: Shape.FillContains
             antialiasing: true
 
             ShapePath {
@@ -116,6 +120,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
+        containmentMask: cardOutline
         enabled: card.interactive
         onClicked: quickSwitch.selectIndex(card.index)
         onDoubleClicked: {

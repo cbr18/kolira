@@ -93,3 +93,30 @@ def test_save_current_invalidates_token_and_recalculates_preview(qtbot, monkeypa
     assert saved == ['my-current-look']
     assert ctrl.applyPreview['name'] == 'target'
     assert ctrl.applyPreview['saved_as'] == 'my-current-look'
+
+
+def test_closing_preview_while_saving_does_not_reopen_it(qtbot, monkeypatch):
+    gate = Event()
+    started = Event()
+    saved = []
+
+    def save(name):
+        started.set()
+        assert gate.wait(5)
+        saved.append(name)
+        return Result.ok()
+
+    ctrl = make_controller(monkeypatch, preview=lambda name, keep: report(name),
+                           save_before_apply=save)
+    requests = []
+    ctrl.previewRequested.connect(lambda: requests.append(ctrl.applyPreview["name"]))
+    ctrl.previewApply("target", False)
+    qtbot.waitUntil(lambda: not ctrl.previewBusy)
+    ctrl.savePreviewCurrent("my-current-look")
+    qtbot.waitUntil(started.is_set)
+    ctrl.cancelPreview()
+    gate.set()
+    qtbot.waitUntil(lambda: not ctrl.busy)
+    assert saved == ["my-current-look"]
+    assert ctrl.applyPreview == {}
+    assert requests == ["target"]

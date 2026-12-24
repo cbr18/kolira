@@ -6,6 +6,11 @@ The Wallpapers page opens the active theme by default. You can edit other
 collections there and apply items from the active theme. Changes to a
 collection take effect on the desktop only when you apply an item or its theme.
 
+An open Add dialog belongs to its original collection. If a background refresh
+switches the active collection, reopen the dialog before adding an item.
+A background download clears the initial startup error once it starts or
+a local copy becomes available.
+
 ## Files and downloads
 
 | Location | Contents |
@@ -42,9 +47,12 @@ optional title, then starts the regular download. An HTML response is
 reported as a web page instead of being saved as a wallpaper.
 
 The GUI lists unavailable sources under **Wallpaper errors** for the selected
-theme, including invalid URLs, missing files and failed downloads. A complete
-local copy keeps its card available. Failed downloads can be retried from the
-error list. Opening the page uses known download state and does not wait for
+theme, including invalid URLs, missing files and failed downloads.
+Collection actions become available after the selected collection loads.
+If Kolira saves a remote link and the initial download cannot start,
+the link remains in the collection and **Retry** starts the download
+for that entry. A complete local copy keeps its card available. Failed downloads
+can be retried from the error list. Opening the page uses known download state and does not wait for
 the links to be checked. Broken wallpaper entries in an installed manifest
 do not prevent the other entries from appearing in the GUI or in
 `kolira wallpaper list`. The CLI catalogue includes an `errors` array for
@@ -98,7 +106,9 @@ cache and are omitted from theme exports.
 
 FFmpeg is optional. A video without a supplied poster keeps its generic
 preview when the media is unavailable or frame extraction fails. Opening a
-collection does not download videos to generate posters.
+collection does not download videos to generate posters. The video preview
+dialog adjusts the playback area to the available window space and releases
+the player when closed.
 
 ## Providers and switching
 
@@ -137,7 +147,9 @@ the shared library and locally ready entries from other themes. Identical
 files share a card. Applying from All changes the desktop wallpaper through
 the same history and recovery flow while retaining each theme's saved
 selection and default. The overlay accepts `Shift+Tab` to change scope, `Tab` to change type,
-arrows to select, Enter to act and Esc to close. It lists only items that can be
+arrows to select, Enter to act and Esc to close. An empty search result disables
+actions on the previous wallpaper. Pointer input follows the visible card
+outline, and the Border glow setting controls the selected card highlight. It lists only items that can be
 applied right now — the media is available locally and a provider is installed;
 not-downloaded or provider-less items stay in the full GUI. The launcher is
 `kolira-quick-switch --wallpapers`. `Meta+Shift+K` is assigned on install in

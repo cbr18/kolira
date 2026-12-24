@@ -526,6 +526,7 @@ class ProfileController(QObject):
         if self._preview_running or self._busy or not self._preview_data.get("token"):
             return
         report = dict(self._preview_data)
+        serial = self._preview_serial
         self._preview_data.pop("token", None)
         self.previewChanged.emit()
         def work():
@@ -533,6 +534,8 @@ class ProfileController(QObject):
             return result.success, result.message
         def done(ok, message):
             self._on_operation_finished(ok, message or self.tr("Current appearance saved"))
+            if serial != self._preview_serial:
+                return
             if ok:
                 self._preview_saved = name
             self.previewApply(report["name"], report.get("keep_wallpaper", False), report.get("without_sync", False))
@@ -938,6 +941,8 @@ class WallpaperController(QObject):
     catalogAboutToChange = Signal()
     catalogChanged = Signal()
     catalogPostersChanged = Signal()
+    catalogSelectionChanged = Signal()
+    catalogDownloadErrorsChanged = Signal()
 
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
@@ -954,6 +959,9 @@ class WallpaperController(QObject):
         self._catalog_posters: dict = {}
         self._catalog_posters_pending = False
         self._catalog_theme = ""
+        self._catalog_selection = 0
+        self._catalog_loaded_selection = -1
+        self._catalog_download_errors: dict[str, dict[str, str]] = {}
         self._catalog_loading = False
         self._catalog_queued = False
         self._watch_catalog = False
@@ -990,7 +998,10 @@ class WallpaperController(QObject):
 
     @Slot()
     def openThemeFolder(self) -> None:
-        theme = self._catalog.get("theme")
+        if not self.catalogReady:
+            return
+        selection = self._catalog_selection
+        theme = self._catalog["theme"]
         folder = []
 
         def work() -> tuple[bool, str]:
@@ -998,6 +1009,8 @@ class WallpaperController(QObject):
             return True, ""
 
         def done(ok: bool, message: str) -> None:
+            if selection != self._catalog_selection:
+                return
             if ok and QDesktopServices.openUrl(QUrl.fromLocalFile(folder[0])):
                 self._watch_catalog_directories()
                 return
@@ -1021,9 +1034,27 @@ class WallpaperController(QObject):
     def catalogPostersPending(self) -> bool:
         return self._catalog_posters_pending
 
+    @Property(int, notify=catalogSelectionChanged)
+    def catalogSelection(self) -> int:
+        return self._catalog_selection
+
+    @Property(str, notify=catalogSelectionChanged)
+    def catalogTheme(self) -> str:
+        return self._catalog_theme
+
+    @Property(bool, notify=catalogSelectionChanged)
+    def catalogReady(self) -> bool:
+        return self._catalog_loaded_selection == self._catalog_selection and bool(self._catalog.get("theme"))
+
+    @Property("QVariantMap", notify=catalogDownloadErrorsChanged)
+    def catalogDownloadErrors(self) -> dict:
+        return self._catalog_download_errors.get(self._catalog.get("theme"), {})
+
     @Slot(str)
     def openCatalog(self, theme: str) -> None:
         self._catalog_theme = theme
+        self._catalog_selection += 1
+        self.catalogSelectionChanged.emit()
         self.refreshCatalog()
 
     @Slot()
@@ -1033,6 +1064,7 @@ class WallpaperController(QObject):
             return
         self._catalog_loading = True
         theme = self._catalog_theme
+        selection = self._catalog_selection
         payload = {}
         prefetched = {"started": 0}
 
@@ -1050,11 +1082,18 @@ class WallpaperController(QObject):
 
         def done(ok, message):
             self._catalog_loading = False
-            if theme == self._catalog_theme:
+            queued, self._catalog_queued = self._catalog_queued, False
+            current = selection == self._catalog_selection
+            if current:
                 if ok:
                     pending = bool(payload.pop("posters_pending", False))
                     posters = {}
+                    errors = self._catalog_download_errors.get(payload.get("theme"), {})
+                    errors_changed = False
                     for card in payload.get("items", []):
+                        if card.get("local_path") or (card.get("download") or {}).get("status") == "running":
+                            if errors.pop(card["id"], None) is not None:
+                                errors_changed = True
                         posters[card["id"]] = card.pop("poster", "")
                         card.pop("poster_path", None)
                     if posters != self._catalog_posters or pending != self._catalog_posters_pending:
@@ -1063,45 +1102,80 @@ class WallpaperController(QObject):
                         self.catalogPostersChanged.emit()
                     if self._catalog != payload:
                         self.catalogAboutToChange.emit()
+                        # Automatic selection can resolve to a different theme on refresh.
+                        if (selection == self._catalog_loaded_selection
+                                and self._catalog.get("theme") != payload.get("theme")):
+                            self._catalog_selection += 1
                         self._catalog = payload
                         self.catalogChanged.emit()
+                        self.catalogDownloadErrorsChanged.emit()
+                    elif errors_changed:
+                        self.catalogDownloadErrorsChanged.emit()
+                    if self._catalog_selection != self._catalog_loaded_selection:
+                        self._catalog_loaded_selection = self._catalog_selection
+                        self.catalogSelectionChanged.emit()
                     self._watch_catalog_directories()
                 else:
                     self.operationFinished.emit(False, localize(message))
             # A fresh prefetch that started workers must be reflected: read the
             # model again so the download state (and the progress timer) appear.
-            if prefetched["started"] and theme == self._catalog_theme:
-                self.refreshCatalog()
-                return
-            if self._catalog_queued:
-                self._catalog_queued = False
+            if queued or (current and prefetched["started"]):
                 self.refreshCatalog()
 
         _run_async(self, work, done)
 
     @Slot(str, "QVariantMap")
-    def catalogAction(self, method: str, arguments: dict) -> None:
+    @Slot(str, "QVariantMap", int)
+    def catalogAction(self, method: str, arguments: dict, selection: int | None = None) -> None:
         methods = {
             "add": "wallpaper.catalog.add", "remove": "wallpaper.catalog.remove",
             "hide": "wallpaper.catalog.hide", "default": "wallpaper.catalog.default",
             "apply": "wallpaper.apply", "download": "wallpaper.download",
             "cancel": "wallpaper.cancel", "cache_remove": "wallpaper.cache.remove",
         }
-        if method not in methods:
+        if method not in methods or not self.catalogReady:
             return
-        request = {"theme": self._catalog.get("theme"), **arguments}
+        if selection is not None and selection != self._catalog_selection:
+            return
+        request = {**arguments, "theme": self._catalog["theme"]}
         if method == "add" and request["source"].get("kind") == "local":
             source = dict(request["source"])
             source["path"] = QUrl(source["path"]).toLocalFile()
             request["source"] = source
 
+        download = {}
+
         def work():
+            if method == "download":
+                download["id"] = request["id"]
             result = core_request(methods[method], **request)
             if method == "add" and request["source"]["kind"] == "remote":
-                core_request("wallpaper.download", theme=request["theme"], id=result["id"])
+                download["id"] = result["id"]
+                try:
+                    core_request("wallpaper.download", theme=request["theme"], id=download["id"])
+                except (RuntimeError, ValueError) as exc:
+                    download["error"] = str(exc)
+                    return True, ""
             return True, ""
 
-        self._start_operation(method, work)
+        def done(success, message):
+            errors = self._catalog_download_errors.setdefault(request["theme"], {})
+            if item := download.get("id"):
+                error = download.get("error", message if not success else "")
+                if error:
+                    errors[item] = localize(error)
+                else:
+                    errors.pop(item, None)
+                self.catalogDownloadErrorsChanged.emit()
+            elif success and method == "remove" and errors.pop(request["id"], None) is not None:
+                self.catalogDownloadErrorsChanged.emit()
+            if "error" in download:
+                message = self.tr("Wallpaper was added, but download could not start: %1").replace(
+                    "%1", localize(download["error"])
+                )
+            self._on_operation_finished(success, message)
+
+        self._start_operation(method, work, done)
 
     @Property(str, notify=currentWallpaperChanged)
     def currentWallpaper(self) -> str:
@@ -1164,14 +1238,15 @@ class WallpaperController(QObject):
     def _delayed_refresh(self) -> None:
         self.refresh()
 
-    def _start_operation(self, name: str, func: Callable[[], tuple[bool, str]]) -> None:
+    def _start_operation(self, name: str, func: Callable[[], tuple[bool, str]],
+                         done: Callable[[bool, str], None] | None = None) -> None:
         """Запустить фоновую операцию (не блокирует UI)."""
         if self._busy:
             self.operationFinished.emit(False, self.tr("Another operation is still running"))
             return
         self._set_busy(True)
         self.operationStarted.emit(name)
-        _run_async(self, func, self._on_operation_finished)
+        _run_async(self, func, done or self._on_operation_finished)
 
     @Slot(bool, str)
     def _on_operation_finished(self, success: bool, message: str) -> None:

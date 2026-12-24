@@ -30,7 +30,7 @@ Item {
         return (typeof value === "number") ? Math.max(0, Math.min(1, value)) : 0.72
     }
     readonly property string shape: quickSwitch.settings.card_shape || "rounded"
-    readonly property var current: quickSwitch.current
+    readonly property var current: root.selectionVisible ? quickSwitch.current : ({})
     readonly property color accent: (current && current.accent) ? current.accent : "#8a8a94"
     readonly property real progressTrackWidth: Math.min(Math.round(root.width * 0.48), 420)
     readonly property string animationSpeed: quickSwitch.settings.animation_speed || "standard"
@@ -54,6 +54,8 @@ Item {
         }
         return [{"spacer": true}].concat(cards, [{"spacer": true}])
     }
+    readonly property bool selectionVisible: root.visibleThemes.some(
+        item => item.index === quickSwitch.index)
     readonly property int activePosition: {
         for (var i = 0; i < root.visibleThemes.length; i++) {
             var item = root.visibleThemes[i]
@@ -149,6 +151,7 @@ Item {
                     active: slot.modelData ? quickSwitch.index === slot.modelData.index : false
                     interactive: root.phase === "select" && root.primary
                     motionDuration: root.cardMotion
+                    glowEnabled: quickSwitch.settings.glow !== false
 
                     opacity: active ? 1.0 : 0.55
                     scale: active ? 1.0 : 0.94
@@ -295,7 +298,12 @@ Item {
             enabled: root.downloading || !root.current.local_path || root.current.provider_available
             text: root.downloading ? qsTr("Cancel") : root.current.local_path ? qsTr("Apply")
                 : root.download && root.download.error ? qsTr("Retry") : qsTr("Download")
-            onClicked: root.downloading ? quickSwitch.cancelWallpaperDownload() : quickSwitch.confirm()
+            onClicked: {
+                if (root.selectionVisible) {
+                    if (root.downloading) quickSwitch.cancelWallpaperDownload()
+                    else quickSwitch.confirm()
+                }
+            }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter

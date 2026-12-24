@@ -570,6 +570,66 @@ def setup(app,window):
             assert js('quitDraftDialog.visible') and window.isVisible()
             js('quitDraftDialog.close()')
             assert inspector.sessionChanges > 0 and not (data/'active-profile').exists()
+            for _ in range(int(js('pageStack.layers.depth')) - 1):
+                js('pageStack.layers.pop()');QTest.qWait(300)
+            search=find('themeSearch')
+            search.setProperty('text','PAPER');QTest.qWait(50)
+            card=find('themeCard-Paper')
+            assert card
+            for action, dialog, field in (
+                ("deleteClicked", "confirmDialog", "targetProfile"),
+                ("exportClicked", "exportFileDialog", "profileName"),
+                ("duplicateClicked", "duplicateDialog", "sourceProfile"),
+            ):
+                js(f'{action}("Paper")', card)
+                QTest.qWait(50)
+                assert js(f"{dialog}.visible && {dialog}.{field} === 'Paper'"), action
+                js(f"{dialog}.close()")
+                QTest.qWait(300)
+            rule = {"id": "audit", "theme": "dracula", "time": "08:00",
+                    "days": [1, 2], "enabled": True}
+            history.saveRule(rule)
+            for _ in range(100):
+                if not history.busy:
+                    break
+                QTest.qWait(25)
+            assert not history.message, history.message
+            js('pageStack.layers.push(Qt.resolvedUrl("pages/SchedulePage.qml"))')
+            QTest.qWait(300)
+            schedule=js('pageStack.layers.currentItem')
+            assert schedule.objectName()=='schedulePage'
+            js('edit(historySchedule.schedule.rules[0]); time.text = "08:30"',schedule)
+            theme_path=data/'themes/dracula'
+            hidden_theme=theme_path.with_name('.dracula')
+            theme_path.rename(hidden_theme)
+            try:
+                js('saveRuleButton.clicked()',schedule)
+                for _ in range(100):
+                    if not history.busy:
+                        break
+                    QTest.qWait(25)
+                assert history.message
+                assert js('editingId === "audit" && time.text === "08:30" && chosenDays.length === 2',schedule)
+            finally:
+                hidden_theme.rename(theme_path)
+            js('saveRuleButton.clicked()',schedule)
+            for _ in range(100):
+                if not history.busy:
+                    break
+                QTest.qWait(25)
+            assert not history.message, history.message
+            assert js('editingId === ""',schedule)
+            assert [(row['id'],row['time']) for row in history.schedule['rules']]==[('audit','08:30')]
+            js('openWallpapersPage()');QTest.qWait(300)
+            wallpapers=js('pageStack.layers.currentItem')
+            assert wallpapers.objectName()=='wallpapersPage'
+            for _ in range(2):
+                js('videoDialog.open()',wallpapers)
+                QTest.qWait(150)
+                assert js('videoDialog.visible && videoLoader.width > 0 && videoLoader.height > 0',wallpapers)
+                js('videoDialog.close()',wallpapers)
+                QTest.qWait(250)
+                assert js('!videoDialog.visible && !videoLoader.active',wallpapers)
             if runtime_errors:raise RuntimeError(runtime_errors)
             recording=False;output.write_text('PASS navigation, feedback, validation, gutters\n');print('PASS UI interactions',flush=True);app.exit(0)
         except Exception:
