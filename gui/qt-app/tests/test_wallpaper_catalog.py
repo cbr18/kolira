@@ -1,6 +1,10 @@
 """Exercise selection changes and download failures through the GUI controller."""
+import sys
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import controllers
 from controllers import WallpaperController

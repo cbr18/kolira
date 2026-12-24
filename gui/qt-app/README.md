@@ -259,6 +259,8 @@ mypy src/
 
 # Tests (Python, from gui/qt-app; pytest prints the current count)
 .venv/bin/python -m pytest tests/ -q
+# Wallpaper selection and download regressions only
+.venv/bin/python -m pytest tests/test_wallpaper_catalog.py -q
 
 # CLI + installer tests (from the repo root; count is printed by the harness)
 bash tests/test-scripts.sh
